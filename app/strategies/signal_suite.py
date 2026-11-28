@@ -143,6 +143,8 @@ class SignalSuite:
                 symbol, module, direction, setup, candle_end, close, metadata
             ))
 
+        previous_close = self._finite(df.close.iloc[-2])
+
         # 1. Big bullish/bearish momentum: trend, VWAP, ADX, RSI, RVOL and MACD.
         if bullish and current_rvol >= self.rvol_min and macd > 0 and 52 <= current_rsi <= 75:
             add("BIG_MOMENTUM", "CALL", "BULLISH_MOMENTUM")
