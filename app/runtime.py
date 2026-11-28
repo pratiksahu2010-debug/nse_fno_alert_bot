@@ -400,7 +400,7 @@ class LiveRuntime:
         """Resolve a verified near-ATM option quote; never submit an order."""
         from datetime import date
         from .market_data.options import resolve_nearest_option
-        if not getattr(self.settings, "enable_option_context", True):
+        if not getattr(self.settings, "enable_option_context", False):
             return {"status": "UNAVAILABLE", "reason": "option_context_disabled"}
         instrument = next(
             (item for item in self.universe.instruments if item["symbol"] == sig.symbol),
