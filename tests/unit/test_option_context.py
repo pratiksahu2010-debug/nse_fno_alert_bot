@@ -51,8 +51,11 @@ def test_resolver_selects_call_and_put_by_signal_direction():
 
 
 def test_resolver_rejects_wide_spread_or_missing_liquidity():
+    invalid = chain()
+    invalid["data"][0]["call_options"]["market_data"]["bid_price"] = 0.5
+    invalid["data"][0]["call_options"]["market_data"]["ask_price"] = 1.5
     result = resolve_nearest_option(
-        chain(), "CALL", 105, "2026-12-03",
+        invalid, "CALL", 100, "2026-12-03",
         max_spread_pct=2.0, min_volume=1, min_open_interest=1,
     )
     assert result["status"] == "UNAVAILABLE"
