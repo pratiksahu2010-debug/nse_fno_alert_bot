@@ -1,5 +1,8 @@
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+import pytest
 
 from app.market_data.models import Candle
 from app.runtime import LiveRuntime
@@ -44,3 +47,25 @@ def test_live_first_five_minute_bar_sets_open_from_candle_not_tick():
     runtime._remember_session_open(candle)
 
     assert runtime.day_refs["X"]["open"] == 100.0
+
+
+@pytest.mark.asyncio
+async def test_orb_is_evaluated_before_momentum_history_warmup_is_complete():
+    start = datetime(2026, 11, 27, 3, 45, tzinfo=timezone.utc)
+    candle = Candle(
+        "X", start, start + timedelta(minutes=5),
+        100.0, 104.0, 99.0, 103.0, 500.0, "live"
+    )
+    runtime = object.__new__(LiveRuntime)
+    runtime.settings = SimpleNamespace(timezone="Asia/Kolkata")
+    runtime.hist = {}
+    runtime.universe = SimpleNamespace(instruments=[{"instrument_key": "X", "symbol": "ABC"}])
+    runtime.momentum = SimpleNamespace(evaluate=Mock(return_value=None))
+    runtime._manage_trades = AsyncMock()
+    runtime._remember_session_open = Mock()
+    runtime._evaluate_orb = Mock(return_value=None)
+
+    await runtime._on_five(candle)
+
+    runtime._evaluate_orb.assert_called_once()
+    runtime.momentum.evaluate.assert_called_once()
