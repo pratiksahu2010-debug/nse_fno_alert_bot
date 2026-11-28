@@ -44,6 +44,17 @@ def runtime_with_feed(fresh):
         received_ticks=3,
         feed_fresh=lambda: fresh,
         tick_age_seconds=lambda: 2.0 if fresh else 120.0,
+        packet_age_seconds=lambda: 2.0 if fresh else 120.0,
+        market_status={"NSE_EQ": "NORMAL_OPEN"},
+        market_closed=False,
+        market_active=True,
+        last_market_info_at=1.0,
+        last_initial_snapshot_at=1.0,
+        received_live_packets=1,
+        received_live_ticks=3,
+        received_initial_packets=1,
+        received_market_info_packets=1,
+        reconnect_count=0,
     )
     settings = SimpleNamespace(
         telegram_bot_token="test-token",
