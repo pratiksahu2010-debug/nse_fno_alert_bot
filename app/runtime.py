@@ -102,7 +102,52 @@ class LiveRuntime:
                     failed.append(key)
                     log.warning('Candle gap repair failed for %s; signals remain blocked: %s',key,exc)
             await asyncio.gather(*(repair(inst) for inst in self.universe.instruments))
+            completed_at=datetime.now(timezone.utc)
+            for inst in self.universe.instruments:
+                key=inst['instrument_key']
+                if key not in self.repair_blocked_keys:
+                    self._restore_opening_range_from_history(key,completed_at)
+            # A cumulative daily volume counter jumps over all trades during a
+            # disconnect. Discard the reconnect interval rather than attributing
+            # the whole gap to one candle or creating partial OHLCV bars.
+            self.one.reset_after_reconnect(completed_at)
+            self.five.reset_after_reconnect(completed_at)
             log.info('Reconnect candle repair complete: repaired=%d/%d blocked=%d',repaired,len(self.universe.instruments),len(failed))
+
+    def _restore_opening_range_from_history(self,key,now):
+        """Rebuild today's ORB range and exact 09:15 open from repaired bars."""
+        from datetime import time,timedelta
+        from zoneinfo import ZoneInfo
+
+        zone=ZoneInfo(self.settings.timezone)
+        today=now.astimezone(zone).date()
+        session_start=datetime.combine(today,time(9,15),tzinfo=zone)
+        range_end=session_start+timedelta(minutes=self.settings.orb_range_minutes)
+        today_bars=[]
+        for candle in self.hist.get(key,[]):
+            start=candle.start.astimezone(zone)
+            end=candle.end.astimezone(zone)
+            if start.date()==today:
+                today_bars.append((start,end,candle))
+        opening=next((c for start,_,c in today_bars if start.time().replace(tzinfo=None)==time(9,15)),None)
+        if opening is not None:
+            self.day_refs.setdefault(key,{})['open']=float(opening.open)
+        range_bars=[c for start,end,c in today_bars if start>=session_start and end<=range_end]
+        if range_bars:
+            self.open_ranges[(key,today)]={
+                'high':max(float(c.high) for c in range_bars),
+                'low':min(float(c.low) for c in range_bars),
+                'count':len(range_bars),
+            }
+
+    def _remember_session_open(self,c):
+        """Use the actual 09:15 five-minute candle open, never an arbitrary tick."""
+        from datetime import time
+        from zoneinfo import ZoneInfo
+
+        local=c.start.astimezone(ZoneInfo(self.settings.timezone))
+        if local.time().replace(tzinfo=None)==time(9,15):
+            self.day_refs.setdefault(c.instrument_key,{})['open']=float(c.open)
 
     async def on_tick(self,tick):
         # Never evaluate or alert on an instrument whose reconnect gap is unresolved.
@@ -112,10 +157,6 @@ class LiveRuntime:
         self.shadow_actors.submit(tick)
         self.one.add(tick); self.five.add(tick)
         now=tick.timestamp
-        local=now.astimezone(__import__('zoneinfo').ZoneInfo(self.settings.timezone))
-        if local.hour==9 and local.minute>=15 and local.minute<30:
-            refs=self.day_refs.setdefault(tick.instrument_key,{})
-            if 'open' not in refs and local.date()==datetime.now(__import__('zoneinfo').ZoneInfo(self.settings.timezone)).date(): refs['open']=tick.price
         for c in self.one.flush_before(now): self._remember(c,1)
         for c in self.five.flush_before(now): await self._on_five(c)
     def _restore_module_state(self):
@@ -246,6 +287,7 @@ class LiveRuntime:
         if existing and c.start<=existing[-1].start:
             return
         self._remember(c,5)
+        self._remember_session_open(c)
         rows=self.hist[c.instrument_key]
         await self._manage_trades(c, rows)
         if len(rows)<25:return
