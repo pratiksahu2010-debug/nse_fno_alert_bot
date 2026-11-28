@@ -34,7 +34,7 @@ class SignalRow(Base):
 
 class SignalEventRow(Base):
     __tablename__='signal_events'
-    id:Mapped[int]=mapped_column(BigInteger,primary_key=True,autoincrement=True)
+    id:Mapped[int]=mapped_column(BigInteger().with_variant(Integer, 'sqlite'),primary_key=True,autoincrement=True)
     signal_id:Mapped[str]=mapped_column(ForeignKey('signals.signal_id',ondelete='CASCADE'),index=True)
     event:Mapped[str]=mapped_column(String(40)); timestamp:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
     payload_json:Mapped[str]=mapped_column(Text,default='{}')
