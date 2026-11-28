@@ -11,7 +11,7 @@ Both modules are independent. Coordinator preserves same-direction confluence an
 
 ## Safety and execution model
 
-The bot monitors underlying instruments. Entry, SL, TP1 and TP2 are underlying price levels, not option premiums. A signal is rejected when a valid structural stop cannot be calculated. Targets default to 1R and 2R. Telegram delivery uses a persistent outbox. No broker order endpoint is called anywhere in the project. The service is signal-only: it never places, modifies, or cancels orders.
+The bot monitors underlying instruments. The **Call/Put** label is the directional bias on the underlying; this release does not resolve a specific option contract, strike, expiry or option premium. Entry, SL, TP1 and TP2 are underlying price levels, not option premiums. A signal is rejected when a valid structural stop cannot be calculated. Targets default to 1R and 2R. Telegram delivery uses a persistent outbox. No broker order endpoint is called anywhere in the project. The service is signal-only: it never places, modifies, or cancels orders.
 
 ## Installation
 
