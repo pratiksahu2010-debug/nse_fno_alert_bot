@@ -111,6 +111,9 @@ class SignalSuite:
         prior = df.iloc[-21:-1]
         resistance = self._finite(prior.high.max())
         support = self._finite(prior.low.min())
+        retest_range = df.iloc[-22:-2]
+        retest_resistance = self._finite(retest_range.high.max()) if len(retest_range) else None
+        retest_support = self._finite(retest_range.low.min()) if len(retest_range) else None
         if resistance is None or support is None:
             return []
         bullish = fast > slow and close > current_vwap
@@ -154,10 +157,14 @@ class SignalSuite:
 
         # 3. Retest of the prior range boundary, followed by a directional close.
         tolerance = current_atr * 0.25
-        if bullish and low <= resistance + tolerance and close > resistance:
-            add("BREAKOUT_RETEST", "CALL", "RESISTANCE_RETEST", {"retest_level": resistance})
-        elif bearish and high >= support - tolerance and close < support:
-            add("BREAKOUT_RETEST", "PUT", "SUPPORT_RETEST", {"retest_level": support})
+        if (bullish and retest_resistance is not None and previous_close is not None
+                and previous_close > retest_resistance
+                and low <= retest_resistance + tolerance and close > retest_resistance):
+            add("BREAKOUT_RETEST", "CALL", "RESISTANCE_RETEST", {"retest_level": retest_resistance})
+        elif (bearish and retest_support is not None and previous_close is not None
+                and previous_close < retest_support
+                and high >= retest_support - tolerance and close < retest_support):
+            add("BREAKOUT_RETEST", "PUT", "SUPPORT_RETEST", {"retest_level": retest_support})
 
         # 4. Trend continuation after a directional close through the prior bar.
         previous_close = self._finite(df.close.iloc[-2])
