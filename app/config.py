@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     enable_signal_suite:bool=False
     signal_suite_cooldown_minutes:int=Field(30,ge=0)
     signal_suite_rvol_min:float=Field(1.5,gt=0)
+    enable_option_context:bool=True
+    option_max_spread_pct:float=Field(2.0,gt=0,le=25)
+    option_min_volume:int=Field(1,ge=0)
+    option_min_open_interest:int=Field(1,ge=0)
     @field_validator('timezone')
     @classmethod
     def valid_timezone(cls,v): ZoneInfo(v); return v
