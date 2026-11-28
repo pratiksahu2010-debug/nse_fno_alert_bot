@@ -12,6 +12,10 @@ class Settings(BaseSettings):
     ema_fast:int=Field(9,ge=2); ema_slow:int=Field(21,ge=3); gap_min_pct:float=Field(1.0,ge=0)
     sl_atr_buffer:float=Field(.2,ge=0); target_1_r:float=Field(1,gt=0); target_2_r:float=Field(2,gt=0)
     websocket_stale_seconds:int=90; enable_live_runtime:bool=True
+    # New strategy suite stays opt-in until its historical out-of-sample review passes.
+    enable_signal_suite:bool=False
+    signal_suite_cooldown_minutes:int=Field(30,ge=0)
+    signal_suite_rvol_min:float=Field(1.5,gt=0)
     @field_validator('timezone')
     @classmethod
     def valid_timezone(cls,v): ZoneInfo(v); return v
