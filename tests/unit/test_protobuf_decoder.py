@@ -1,6 +1,6 @@
 import struct
 
-from app.market_data.protobuf_decoder import decode_market_data
+from app.market_data.protobuf_decoder import decode_market_data, decode_market_data_packet
 
 
 def vi(number):
@@ -80,3 +80,21 @@ def test_missing_or_invalid_exchange_timestamp_and_price_are_ignored():
     invalid_price = fixed64(1, float("nan")) + varint_field(2, 1790000000000)
     assert decode_market_data(packet_for_feed(ld(1, no_timestamp))) == []
     assert decode_market_data(packet_for_feed(ld(1, invalid_price))) == []
+
+
+def test_packet_decoder_preserves_initial_and_live_packet_types():
+    initial = decode_market_data_packet(packet_for_feed(ld(1, ltpc()), packet_type=0))
+    live = decode_market_data_packet(packet_for_feed(ld(1, ltpc()), packet_type=1))
+    assert initial["packet_type"] == "initial_feed"
+    assert len(initial["ticks"]) == 1
+    assert live["packet_type"] == "live_feed"
+    assert len(live["ticks"]) == 1
+
+
+def test_packet_decoder_extracts_market_segment_status():
+    segment_entry = ld(1, b"NSE_EQ") + varint_field(2, 3)
+    packet = varint_field(1, 2) + ld(4, ld(1, segment_entry))
+    decoded = decode_market_data_packet(packet)
+    assert decoded["packet_type"] == "market_info"
+    assert decoded["ticks"] == []
+    assert decoded["market_status"] == {"NSE_EQ": "NORMAL_CLOSE"}
