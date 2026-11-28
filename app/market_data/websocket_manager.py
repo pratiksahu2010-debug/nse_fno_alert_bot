@@ -34,6 +34,8 @@ class WebsocketManager:
         self.last_live_tick_at = None
         self.last_tick_at = None
         self.market_status = {}
+        self.cas_market_status = {}
+        self.pre_open_session_status = {}
         self.received_packets = 0
         self.received_initial_packets = 0
         self.received_live_packets = 0
@@ -63,15 +65,21 @@ class WebsocketManager:
             packet_type = decoded.get("packet_type", "unknown")
             ticks = decoded.get("ticks", [])
             market_status = decoded.get("market_status", {})
+            cas_market_status = decoded.get("cas_market_status", {})
+            pre_open_session_status = decoded.get("pre_open_session_status", {})
         else:
             packet_type = "live_feed" if decoded else "unknown"
             ticks = decoded
             market_status = {}
+            cas_market_status = {}
+            pre_open_session_status = {}
         if packet_type == "market_info":
             self.received_market_info_packets += 1
             self.last_market_info_at = received_at
             if market_status:
                 self.market_status = dict(market_status)
+            self.cas_market_status = dict(cas_market_status or {})
+            self.pre_open_session_status = dict(pre_open_session_status or {})
             if self.received_market_info_packets == 1:
                 log.info("Upstox V3 market_info received: segments=%s", self.market_status)
             return
@@ -133,6 +141,8 @@ class WebsocketManager:
                     self.last_live_tick_at = None
                     self.last_tick_at = None
                     self.market_status = {}
+                    self.cas_market_status = {}
+                    self.pre_open_session_status = {}
                     self.blocked_market_ticks = 0
                     self.last_seen.clear()
                     self.snapshot_seen.clear()
@@ -164,11 +174,16 @@ class WebsocketManager:
     @property
     def market_active(self):
         # Pre-open, closing, CAS and unknown states are not normal trading.
-        return any(status == "NORMAL_OPEN" for status in self.market_status.values())
+        return any(
+            status == "NORMAL_OPEN" and segment not in self.cas_market_status
+            for segment, status in self.market_status.items()
+        )
 
     def instrument_market_open(self, instrument_key):
         """Fail closed unless this instrument's exchange segment is NORMAL_OPEN."""
         segment = str(instrument_key).split("|", 1)[0]
+        if segment in self.cas_market_status:
+            return False
         if segment in self.market_status:
             return self.market_status[segment] == "NORMAL_OPEN"
         # Synthetic keys used by isolated tests have no exchange prefix.
