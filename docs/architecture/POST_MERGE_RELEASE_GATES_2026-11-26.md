@@ -72,7 +72,7 @@ No Render service, secret, environment variable, deployment or restart has been 
 - Confirm build/start commands and Python version.
 - Set secrets only in Render's secret environment; never commit them.
 - Confirm `/live`, `/ready`, `/health` and `/status` semantics.
-- Verify database, validated 220-instrument universe, runtime, feed and stale-instrument counts.
+- Verify database, validated 220-instrument universe, runtime, fresh Upstox feed, Telegram credentials, active outbox worker and stale-instrument counts.
 - Run a paper/replay soak over normal and failure scenarios: reconnect, stale feed, delayed/out-of-order ticks, queue saturation, DB outage, restart during checkpoint, outbox retry and graceful shutdown.
 - Compare emitted signals with the pre-modernization baseline and require zero order requests.
 - Record CPU, memory, database pool usage, queue high-water marks, feed staleness, recovery time and outbox age.
@@ -94,7 +94,7 @@ Repository code and CI are materially more complete, but the full universe has n
 | Main-branch CI | Run #48 passed on `35abfeab75c42b40bb58588655292572bacbac12` | Passed |
 | 218-symbol source list | NSE files dated 2026-11-23 plus official circulars 76497/77353; regression test | Updated for 25-Nov changes; daily contract-file verification pending |
 | Complete 218-stock + 2-index Upstox mapping | Checked-in JSON is index-only; valid token not available here | Blocked |
-| Strict universe validation/readiness | Requires 218 NSE_EQ + 2 NSE_INDEX rows | Implemented; PR #37 CI run #108 passed |
+| Strict universe validation/readiness | Requires 218 NSE_EQ + 2 NSE_INDEX rows, fresh feed and active Telegram delivery worker | Implemented; latest PR CI pending |
 | Actual Upstox V3 packet + reconnect validation | Synthetic tests only; protocol checked against current Upstox V3 schema | Live packet/reconnect capture pending |
 | Staging DB migration rehearsal | Staging branch migration 0007; 22 rows in each of six related tables; no orphan references | Migration verified; restore rehearsal pending |
 | Render staging deployment + paper soak | No staging service/access/evidence | Blocked |
