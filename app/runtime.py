@@ -13,6 +13,7 @@ from .market_data.universe import Universe
 from .strategies.orb_gap import ORBGapStrategy
 from .strategies.indicators import relative_volume, session_vwap
 from .strategies.momentum_explosion import MomentumExplosionStrategy
+from .strategies.signal_suite import SignalSuite
 from .signals.coordinator import SignalCoordinator
 from .actors.shadow_runtime import ShadowActorRegistry
 from .risk.stop_loss import structural_stop
@@ -33,6 +34,11 @@ class LiveRuntime:
         self._repair_lock=asyncio.Lock(); self.repair_blocked_keys=set()
         self.orb=ORBGapStrategy(settings.orb_range_minutes,settings.orb_entry_cutoff,settings.gap_min_pct)
         self.momentum=MomentumExplosionStrategy(settings.ema_fast,settings.ema_slow,settings.atr_period,settings.structure_lookback,settings.relative_volume_threshold,settings.atr_expansion_threshold,settings.momentum_entry_cutoff,settings.momentum_cooldown_minutes,settings.adx_min,settings.momentum_min_score)
+        self.signal_suite=SignalSuite(
+            settings.ema_fast, settings.ema_slow, settings.adx_min,
+            settings.signal_suite_rvol_min, settings.signal_suite_cooldown_minutes,
+            settings.momentum_entry_cutoff, settings.timezone,
+        )
         self.coordinator=SignalCoordinator()
         # Best-effort shadow observers; never authoritative for signals or alerts.
         self.shadow_actors=ShadowActorRegistry(mailbox_size=256,max_symbols=max(1,len(self.universe.instruments)))
@@ -81,7 +87,7 @@ class LiveRuntime:
                             raise ValueError('Upstox 5m intraday response is missing data.candles')
                         five=parse_upstox_candles(key,five_data['candles'],5,now=now,timezone_name=self.settings.timezone)
                         one=[]
-                        if self.one_hist.get(key):
+                        if self.settings.enable_signal_suite or self.one_hist.get(key):
                             one_response=await self.client.intraday_candles(key,'minutes',1)
                             one_data=one_response.get('data') if isinstance(one_response,dict) else None
                             if not isinstance(one_data,dict) or not isinstance(one_data.get('candles'),list):
@@ -228,6 +234,21 @@ class LiveRuntime:
                     # prior session close; avoid a separate daily endpoint call per symbol.
                     if parsed:
                         self.day_refs[key]={'previous_close':float(parsed[-1].close)}
+                    if self.settings.enable_signal_suite:
+                        one_end = today - timedelta(days=1)
+                        one_start = one_end - timedelta(days=5)
+                        one_response = await self.client.historical_candles(
+                            key, 'minutes', 1, one_end.isoformat(), one_start.isoformat()
+                        )
+                        one_data = one_response.get('data') if isinstance(one_response, dict) else None
+                        if not isinstance(one_data, dict) or not isinstance(one_data.get('candles'), list):
+                            raise ValueError('Upstox historical 1m response is missing data.candles')
+                        one_parsed = parse_upstox_candles(
+                            key, one_data['candles'], 1,
+                            now=datetime.now(timezone.utc),
+                            timezone_name=self.settings.timezone,
+                        )
+                        self.one_hist[key] = one_parsed[-1500:]
                 except Exception as exc: log.warning('Warmup failed for %s: %s',key,exc)
         await asyncio.gather(*(load(x) for x in self.universe.instruments))
         missing = self._warmup_missing_keys()
@@ -252,6 +273,7 @@ class LiveRuntime:
             for inst in self.universe.instruments
             if not self.hist.get(inst['instrument_key'])
             or not self.day_refs.get(inst['instrument_key'], {}).get('previous_close')
+            or (self.settings.enable_signal_suite and len(self.one_hist.get(inst['instrument_key'], [])) < 2)
         )
     def _remember(self,c,minutes):
         target=self.one_hist if minutes==1 else self.hist
@@ -336,6 +358,15 @@ class LiveRuntime:
         if sig: await self._persist_signal(sig,c)
         orb=self._evaluate_orb(c,symbol,now,df=df)
         if orb: await self._persist_signal(orb,c)
+        if self.settings.enable_signal_suite:
+            one_rows = self.one_hist.get(c.instrument_key, [])
+            one_df = pd.DataFrame(
+                [{"open":x.open,"high":x.high,"low":x.low,"close":x.close,"volume":x.volume} for x in one_rows],
+                index=pd.DatetimeIndex(pd.to_datetime([x.start for x in one_rows], utc=True)),
+            )
+            for candidate in self.signal_suite.evaluate(symbol, df, one_df):
+                if await self._persist_signal(candidate, c):
+                    self.signal_suite.mark_persisted(candidate)
     async def _manage_trades(self,c,rows):
         """Advance persisted trade lifecycle from completed underlying 5m bars."""
         import json
