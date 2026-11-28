@@ -49,11 +49,11 @@
 - Exercise a real disconnect/reconnect and confirm candle-gap repair completes before the WebSocket resumes signal processing.
 - Do not put access tokens, account identifiers, or other secrets into fixtures or logs.
 
-### D. Broker failover — implementation gap
+### D. Market-data provider scope — Upstox only
 
-- The live runtime currently starts only the Upstox V3 client and websocket. Dhan packet decoding and security-master mapping helpers exist, but no Dhan websocket client, reconnect manager, health arbitration, or automatic failover path is wired into `LiveRuntime`.
-- Upstox remains the only live market-data provider. Dhan failover is not production-ready and must not be represented as active.
-- Before implementing automatic failover, validate Dhan's current feed subscription protocol, authorization lifecycle, packet framing and timestamps with sanitized authorized samples. Confirm equivalent instrument coverage for all 218 stocks plus both indices, and test provider switching without duplicate candles or duplicate alerts.
+- The live runtime intentionally uses the Upstox V3 client and websocket as its sole market-data provider.
+- Dhan failover is explicitly out of scope; no Dhan credentials, client, websocket, or provider arbitration is required for this release.
+- Validate Upstox authorization, protobuf packets, reconnect behavior, and candle repair with sanitized authorized feed samples before production release.
 - No order-placement client or order route is part of this signal-only runtime.
 
 ### D. Staging database migration and restore rehearsal — external blocker
