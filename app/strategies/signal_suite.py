@@ -56,7 +56,9 @@ class SignalSuite:
         if stamp.tzinfo is None:
             return False
         latest_end = stamp.to_pydatetime() + timedelta(minutes=1)
-        if abs((five_minute_end - latest_end).total_seconds()) > 120:
+        # Never accept a future 1m candle as confirmation for an earlier 5m bar.
+        lag_seconds = (five_minute_end - latest_end).total_seconds()
+        if lag_seconds < 0 or lag_seconds > 60:
             return False
         current = one_minute_df.iloc[-1]
         prior = one_minute_df.iloc[-2]
