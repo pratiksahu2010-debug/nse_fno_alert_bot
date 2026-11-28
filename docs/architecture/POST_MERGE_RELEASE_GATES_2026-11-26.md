@@ -33,8 +33,9 @@
 
 ### B. Automated F&O universe validation — code guard in place; external mapping still pending
 
-- `config/fno_eligible_symbols.txt` contains 218 individual-security symbols. Its header identifies user-provided NSE `fo_mktlots.csv` and `qtyfreeze.csv` files dated 2026-11-23 as the source.
-- This list has not been independently checked against the official NSE F&O eligible-underlying list for the intended release date. Perform that check before paper or production release.
+- `config/fno_eligible_symbols.txt` contains 218 individual-security symbols. The base list is the NSE `fo_mktlots.csv` / `qtyfreeze.csv` snapshot dated 2026-11-23, reconciled against subsequent NSE eligibility circulars.
+- NSE circular NSE/FAOP/77353 adds ACUTAAS and APARINDS effective 2026-11-25; NSE circular NSE/FAOP/76497 removes IEX and IREDA effective 2026-11-25. The checked-in list now reflects these changes and has a regression test for count and membership.
+- The complete current eligibility list still needs a fresh daily contract-file comparison before a production release; the circular cross-check is not a substitute for validating the full NSE contract file.
 - The checked-in `config/nse_fno_universe.json` is only an index-only bootstrap placeholder; it is not a usable 220-instrument production snapshot.
 - Application startup downloads the Upstox NSE BOD master using `UPSTOX_ACCESS_TOKEN`, applies the reviewed symbol file as the eligibility filter, and fails closed if any symbol cannot be resolved.
 - The runtime validator now requires exactly 218 unique NSE_EQ stock rows plus NIFTY and BANKNIFTY NSE_INDEX rows, unique instrument keys, and consistent metadata. An index-only bootstrap can no longer pass readiness.
@@ -85,7 +86,7 @@ Repository code and CI are materially more complete, but the full universe has n
 | Legacy-schema migration test | PR #23 CI passed PostgreSQL 16 | Complete in repository |
 | Reconnect candle-gap repair | PR #25 merged; 128-test CI passed | Complete in repository; live verification pending |
 | Main-branch CI | Run #48 passed on `35abfeab75c42b40bb58588655292572bacbac12` | Passed |
-| 218-symbol source list | User-provided NSE files dated 2026-11-23 | Present; official-date cross-check pending |
+| 218-symbol source list | NSE files dated 2026-11-23 plus official circulars 76497/77353; regression test | Updated for 25-Nov changes; daily contract-file verification pending |
 | Complete 218-stock + 2-index Upstox mapping | Checked-in JSON is index-only; valid token not available here | Blocked |
 | Strict universe validation/readiness | Requires 218 NSE_EQ + 2 NSE_INDEX rows | Implemented; new PR CI pending |
 | Actual Upstox V3 packet + reconnect validation | Synthetic tests only | Blocked |
