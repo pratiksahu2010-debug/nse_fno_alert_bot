@@ -3,14 +3,16 @@ import pandas as pd
 from datetime import timedelta
 from ..strategies.orb_gap import ORBGapStrategy
 from ..strategies.momentum_explosion import MomentumExplosionStrategy
+from ..strategies.signal_suite import SignalSuite
 from ..risk.stop_loss import structural_stop
 from ..risk.targets import calculate_levels
 from ..risk.trade_manager import TradeState
 from ..strategies.indicators import atr
 
 class BacktestEngine:
-    def __init__(self,orb=None,momentum=None,slippage_bps=5,brokerage_per_trade=20,other_costs_per_trade=0):
+    def __init__(self,orb=None,momentum=None,slippage_bps=5,brokerage_per_trade=20,other_costs_per_trade=0,signal_suite=None):
         self.orb=orb or ORBGapStrategy(); self.momentum=momentum or MomentumExplosionStrategy()
+        self.signal_suite=signal_suite or SignalSuite()
         self.slip=slippage_bps/10000; self.fee=brokerage_per_trade+other_costs_per_trade
     def _simulate(self,df,i,sig,symbol):
         a=float(sig.metadata.get('atr') or 0)
@@ -70,4 +72,27 @@ class BacktestEngine:
                     trade=self._simulate(daydf,j,sig,symbol)
                     if trade: rows.append(trade)
                     break
+        return pd.DataFrame(rows)
+
+
+    def run_signal_suite(self, five_minute_df, one_minute_df, symbol):
+        """Replay the seven setups without exposing future 1m bars to each decision."""
+        if five_minute_df is None or one_minute_df is None or five_minute_df.empty or one_minute_df.empty:
+            return pd.DataFrame()
+        history = five_minute_df.sort_index().copy()
+        minute_history = one_minute_df.sort_index().copy()
+        rows = []
+        for i in range(29, len(history)):
+            candle_start = history.index[i]
+            candle_end = candle_start + timedelta(minutes=5)
+            minute_ends = minute_history.index + timedelta(minutes=1)
+            minute_prefix = minute_history.loc[minute_ends <= candle_end]
+            candidates = self.signal_suite.evaluate(
+                symbol, history.iloc[:i + 1], minute_prefix
+            )
+            for signal in candidates:
+                trade = self._simulate(history, i, signal, symbol)
+                if trade:
+                    rows.append(trade)
+                    self.signal_suite.mark_persisted(signal)
         return pd.DataFrame(rows)
