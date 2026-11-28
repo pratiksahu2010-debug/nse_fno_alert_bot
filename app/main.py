@@ -26,6 +26,10 @@ initializing = False
 
 async def initialize_runtime():
     global runtime, startup_error, initializing
+    if not settings.enable_live_runtime:
+        startup_error = 'Live runtime disabled by ENABLE_LIVE_RUNTIME=false'
+        log.warning(startup_error)
+        return
     initializing = True
     startup_error = None
     candidate = None
