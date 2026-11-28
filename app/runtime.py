@@ -163,6 +163,11 @@ class LiveRuntime:
             self.day_refs.setdefault(c.instrument_key,{})['open']=float(c.open)
 
     async def on_tick(self,tick):
+        # Defense in depth: reject non-normal or unknown exchange segments even
+        # if this method is invoked by a test, replay, or future alternate feed.
+        if self.ws is not None and hasattr(self.ws, "instrument_market_open"):
+            if not self.ws.instrument_market_open(tick.instrument_key):
+                return
         # Never evaluate or alert on an instrument whose reconnect gap is unresolved.
         if tick.instrument_key in self.repair_blocked_keys:
             return
