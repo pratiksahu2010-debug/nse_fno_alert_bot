@@ -197,10 +197,14 @@ class LiveRuntime:
                 key=inst['instrument_key']
                 try:
                     hist=await self.client.historical_candles(key,'minutes',5,end.isoformat(),start.isoformat())
-                    candles=hist.get('data',{}).get('candles',[])
-                    parsed=[]
-                    for row in reversed(candles):
-                        ts=datetime.fromisoformat(row[0]); parsed.append(Candle(key,ts,ts+__import__('datetime').timedelta(minutes=5),float(row[1]),float(row[2]),float(row[3]),float(row[4]),float(row[5]),'historical'))
+                    data=hist.get('data') if isinstance(hist,dict) else None
+                    if not isinstance(data,dict) or not isinstance(data.get('candles'),list):
+                        raise ValueError('Upstox historical 5m response is missing data.candles')
+                    parsed=parse_upstox_candles(
+                        key,data['candles'],5,
+                        now=datetime.now(timezone.utc),
+                        timezone_name=self.settings.timezone,
+                    )
                     self.hist[key]=parsed[-500:]
                     # The final completed 5m candle in the historical response is the
                     # prior session close; avoid a separate daily endpoint call per symbol.
