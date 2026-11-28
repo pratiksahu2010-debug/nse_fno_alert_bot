@@ -83,6 +83,8 @@ def readiness_snapshot(engine, runtime, initializing=False, startup_error=None):
         "feed_tick_age_seconds": tick_age,
         "feed_packet_age_seconds": ws.packet_age_seconds() if ws is not None and hasattr(ws, "packet_age_seconds") else None,
         "feed_market_status": getattr(ws, "market_status", {}) if ws is not None else {},
+        "feed_cas_market_status": getattr(ws, "cas_market_status", {}) if ws is not None else {},
+        "feed_pre_open_session_status": getattr(ws, "pre_open_session_status", {}) if ws is not None else {},
         "feed_market_closed": getattr(ws, "market_closed", False) if ws is not None else False,
         "feed_market_active": getattr(ws, "market_active", False) if ws is not None else False,
         "feed_market_info_received": bool(ws is not None and getattr(ws, "last_market_info_at", None)),
