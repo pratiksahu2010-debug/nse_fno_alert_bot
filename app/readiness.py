@@ -26,6 +26,15 @@ def readiness_snapshot(engine, runtime, initializing=False, startup_error=None):
     feed_connected = bool(ws is not None and ws.connected)
     feed_fresh = bool(feed_connected and ws.feed_fresh())
     tick_age = ws.tick_age_seconds() if ws is not None else None
+    stale_instruments = ws.stale_keys() if ws is not None and hasattr(ws, "stale_keys") else None
+    subscribed_instruments = len(getattr(ws, "keys", [])) if ws is not None else 0
+    fresh_instruments = (
+        max(0, subscribed_instruments - len(stale_instruments))
+        if stale_instruments is not None else None
+    )
+    instrument_freshness = (
+        bool(not stale_instruments) if stale_instruments is not None else None
+    )
     runtime_running = bool(runtime is not None and runtime.running)
 
     settings = getattr(runtime, "settings", None) if runtime is not None else None
@@ -53,6 +62,8 @@ def readiness_snapshot(engine, runtime, initializing=False, startup_error=None):
         "telegram_configured": telegram_configured,
         "telegram_worker_running": telegram_worker_running,
     }
+    if instrument_freshness is not None:
+        checks["instrument_freshness"] = instrument_freshness
     reasons = [name for name, passed in checks.items() if not passed]
 
     return {
