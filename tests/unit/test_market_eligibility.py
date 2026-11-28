@@ -70,3 +70,15 @@ def test_stale_keys_only_include_normal_open_instruments():
     ws.market_status["NSE_FO"] = "NORMAL_CLOSE"
     assert ws.eligible_keys() == ["NSE_EQ|ACTIVE"]
     assert ws.stale_keys() == ["NSE_EQ|ACTIVE"]
+
+
+def test_cas_status_blocks_segment_even_when_segment_status_is_normal_open():
+    ws, seen = manager("NORMAL_OPEN")
+    ws.cas_market_status = {"NSE_EQ": {"status": "CAS_M_STOP", "updated_time": 123}}
+    tick = SimpleNamespace(instrument_key="NSE_EQ|TEST")
+    asyncio.run(ws._handle_payload({
+        "packet_type": "live_feed", "ticks": [tick], "market_status": {},
+    }))
+    assert ws.instrument_market_open("NSE_EQ|TEST") is False
+    assert ws.blocked_market_ticks == 1
+    assert seen == []
