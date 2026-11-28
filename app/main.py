@@ -129,6 +129,8 @@ async def health():
         "feed_tick_age_seconds": ws.tick_age_seconds() if ws else None,
         "feed_packet_age_seconds": ws.packet_age_seconds() if ws else None,
         "feed_market_status": ws.market_status if ws else {},
+        "feed_cas_market_status": ws.cas_market_status if ws else {},
+        "feed_pre_open_session_status": ws.pre_open_session_status if ws else {},
         "feed_market_closed": ws.market_closed if ws else False,
         "feed_market_active": ws.market_active if ws else False,
         "feed_subscribed_at": ws.subscribed_at if ws else None,
