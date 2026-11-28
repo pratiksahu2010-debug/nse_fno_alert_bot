@@ -40,7 +40,7 @@
 - Application startup downloads the Upstox NSE BOD master using `UPSTOX_ACCESS_TOKEN`, applies the reviewed symbol file as the eligibility filter, and fails closed if any symbol cannot be resolved.
 - The runtime validator now requires exactly 218 unique NSE_EQ stock rows plus NIFTY and BANKNIFTY NSE_INDEX rows, unique instrument keys, and consistent metadata. An index-only bootstrap can no longer pass readiness.
 - The explicit bootstrap command is `python scripts/bootstrap_universe.py`. Inspect the resulting snapshot and mapping before release.
-- External blocker: no valid Analytics Token was supplied to run and verify the mapping in this session. Do not put tokens in GitHub files or logs.
+- External blocker: no valid Upstox access token was supplied to run and verify the mapping in this session. Do not put tokens in GitHub files or logs.
 
 ### C. Live Upstox V3 protocol verification — external blocker
 
@@ -56,17 +56,15 @@
 - Validate Upstox authorization, protobuf packets, reconnect behavior, and candle repair with sanitized authorized feed samples before production release.
 - No order-placement client or order route is part of this signal-only runtime.
 
-### D. Staging database migration and restore rehearsal — external blocker
+### E. Staging database migration rehearsal — migration verified; restore rehearsal pending
 
-1. Create an isolated staging database from a recent production backup or a representative sanitized copy.
-2. Verify backup integrity and document restore steps before migration.
-3. Inspect actual schema, migration ledger, extensions, indexes, row counts and existing signal rows.
-4. Run migration adoption on staging only.
-5. Verify checksums, row preservation, constraints, index validity, advisory-lock behavior and migration duration.
-6. Rehearse restore from the pre-migration backup and record recovery time.
-7. Never point a test or migration command at the production database.
+- An isolated Neon staging branch was created from the production branch; production was not written.
+- Migration 0007 was rehearsed on staging and the ledger reached version 7.
+- The six signal/alert tables retained 22 rows each; all checked foreign-key relationships had zero orphans.
+- ID widths, sequence defaults, server-side defaults and domain-event constraints were checked after migration.
+- A restore rehearsal from a pre-migration backup is still pending. Never point a test or migration command at the production database.
 
-### E. Render staging and paper-market soak — external blocker
+### F. Render staging and paper-market soak — external blocker
 
 No Render service, secret, environment variable, deployment or restart has been changed by this work. A user-controlled staging service and credentials are required.
 
@@ -97,6 +95,6 @@ Repository code and CI are materially more complete, but the full universe has n
 | Complete 218-stock + 2-index Upstox mapping | Checked-in JSON is index-only; valid token not available here | Blocked |
 | Strict universe validation/readiness | Requires 218 NSE_EQ + 2 NSE_INDEX rows | Implemented; new PR CI pending |
 | Actual Upstox V3 packet + reconnect validation | Synthetic tests only | Blocked |\n| Dhan failover | Decoder and mapping helpers only; no live client/manager | Not implemented |
-| Staging DB migration + restore rehearsal | No staging DB access/evidence | Blocked |
+| Staging DB migration rehearsal | Staging branch migration 0007; 22 rows in each of six related tables; no orphan references | Migration verified; restore rehearsal pending |
 | Render staging deployment + paper soak | No staging service/access/evidence | Blocked |
 | Production release approval | Not requested or granted | Not authorized |
