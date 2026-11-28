@@ -40,12 +40,13 @@ def test_signal_suite_backtest_never_passes_future_one_minute_bars():
 
 def test_per_module_summary_keeps_strategy_results_separate():
     trades = pd.DataFrame([
-        {"module": "A", "net_pnl": 10.0, "gross_pnl": 12.0, "entry": 100.0, "sl": 95.0, "holding_minutes": 5},
-        {"module": "A", "net_pnl": -5.0, "gross_pnl": -3.0, "entry": 100.0, "sl": 95.0, "holding_minutes": 10},
-        {"module": "B", "net_pnl": 8.0, "gross_pnl": 9.0, "entry": 100.0, "sl": 95.0, "holding_minutes": 7},
+        {"module": "A", "net_pnl": 10.0, "gross_pnl": 12.0, "entry": 100.0, "entry_exec": 100.0, "sl": 95.0, "holding_minutes": 5},
+        {"module": "A", "net_pnl": -5.0, "gross_pnl": -3.0, "entry": 100.0, "entry_exec": 100.0, "sl": 95.0, "holding_minutes": 10},
+        {"module": "B", "net_pnl": 8.0, "gross_pnl": 9.0, "entry": 100.0, "entry_exec": 100.0, "sl": 95.0, "holding_minutes": 7},
     ])
     summary = summarize_by_module(trades)
     assert summary["A"]["total_trades"] == 2
     assert summary["A"]["wins"] == 1
     assert summary["B"]["total_trades"] == 1
     assert summary["B"]["win_rate"] == 100.0
+    assert summary["A"]["average_loss_pct"] == 5.0
