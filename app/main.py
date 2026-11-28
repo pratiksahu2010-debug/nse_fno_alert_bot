@@ -151,6 +151,7 @@ async def health():
         "telegram_worker_running": telegram_worker_running,
         "universe_version": runtime.universe.version if runtime else None,
         "universe_instruments": len(runtime.universe.instruments) if runtime else 0,
+        "signal_suite_enabled": settings.enable_signal_suite,
         "alert_only": True,
         "order_placement_enabled": False,
     }
@@ -182,9 +183,17 @@ async def ping():
 
 @app.get("/")
 async def root():
+    strategies = ["ORB_GAP", "MOMENTUM_EXPLOSION"]
+    if settings.enable_signal_suite:
+        strategies.extend([
+            "BIG_MOMENTUM", "VOLUME_BREAKOUT", "BREAKOUT_RETEST",
+            "TREND_CONTINUATION", "PULLBACK_RECOVERY", "VWAP_RECLAIM",
+            "MTF_TREND_ALIGNMENT",
+        ])
     return {
         "service": "NSE F&O Signal Alert Bot",
-        "strategies": ["ORB_GAP", "MOMENTUM_EXPLOSION"],
+        "strategies": strategies,
+        "signal_suite_enabled": settings.enable_signal_suite,
         "alert_only": True,
         "order_placement_enabled": False,
     }
