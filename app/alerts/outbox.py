@@ -15,7 +15,12 @@ class Outbox:
         row=self.s.get(OutboxRow,row_id)
         if not row or row.status!="LEASED" or row.lease_owner!=worker:
             return False
-        if row.lease_until is None or row.lease_until < now:
+        if row.lease_until is None:
+            return False
+        lease_until = row.lease_until
+        if lease_until.tzinfo is None:
+            lease_until = lease_until.replace(tzinfo=timezone.utc)
+        if lease_until < now:
             return False
         row.lease_until=now+timedelta(seconds=seconds)
         self.s.commit()
