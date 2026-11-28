@@ -39,6 +39,7 @@ class LiveRuntime:
             settings.signal_suite_rvol_min, settings.signal_suite_cooldown_minutes,
             settings.momentum_entry_cutoff, settings.timezone,
         )
+        self.option_expiry_cache={}
         self.coordinator=SignalCoordinator()
         # Best-effort shadow observers; never authoritative for signals or alerts.
         self.shadow_actors=ShadowActorRegistry(mailbox_size=256,max_symbols=max(1,len(self.universe.instruments)))
@@ -387,6 +388,54 @@ class LiveRuntime:
                 trade.state_json=json.dumps(data)
                 for event in events: s.add(SignalEventRow(signal_id=trade.signal_id,event=event,payload_json=json.dumps({'stop':state.stop,'candle_end':c.end.isoformat()})))
             s.commit()
+    async def _resolve_option_context(self, sig):
+        """Resolve a verified near-ATM option quote; never submit an order."""
+        from datetime import date
+        from .market_data.options import resolve_nearest_option
+        if not self.settings.enable_option_context:
+            return {"status": "UNAVAILABLE", "reason": "option_context_disabled"}
+        instrument = next(
+            (item for item in self.universe.instruments if item["symbol"] == sig.symbol),
+            None,
+        )
+        if instrument is None:
+            return {"status": "UNAVAILABLE", "reason": "underlying_instrument_not_found"}
+        underlying_key = instrument["instrument_key"]
+        today = sig.timestamp.astimezone(__import__("zoneinfo").ZoneInfo(self.settings.timezone)).date()
+        cache_key = (underlying_key, today.isoformat())
+        try:
+            expiry = self.option_expiry_cache.get(cache_key)
+            if expiry is None:
+                contracts_payload = await self.client.option_contracts(underlying_key)
+                contracts = contracts_payload.get("data") if isinstance(contracts_payload, dict) else None
+                if not isinstance(contracts, list):
+                    return {"status": "UNAVAILABLE", "reason": "invalid_option_contract_response"}
+                expiries = set()
+                for contract in contracts:
+                    if not isinstance(contract, dict) or not contract.get("expiry"):
+                        continue
+                    try:
+                        candidate = date.fromisoformat(str(contract["expiry"])[:10])
+                    except ValueError:
+                        continue
+                    if candidate >= today:
+                        expiries.add(candidate)
+                if not expiries:
+                    return {"status": "UNAVAILABLE", "reason": "no_valid_future_expiry"}
+                expiry = min(expiries).isoformat()
+                self.option_expiry_cache[cache_key] = expiry
+            chain = await self.client.option_chain(underlying_key, expiry)
+            result = resolve_nearest_option(
+                chain, sig.direction, sig.entry, expiry,
+                max_spread_pct=self.settings.option_max_spread_pct,
+                min_volume=self.settings.option_min_volume,
+                min_open_interest=self.settings.option_min_open_interest,
+            )
+            return result
+        except Exception as exc:
+            log.warning("Option context unavailable for %s: %s", sig.symbol, exc)
+            return {"status": "UNAVAILABLE", "reason": "upstox_option_lookup_failed"}
+
     async def _persist_signal(self,sig,candle):
         atr=float(sig.metadata.get('atr') or max(candle.high-candle.low,0))
         sl=structural_stop(sig,atr,self.settings.sl_atr_buffer)
@@ -397,7 +446,8 @@ class LiveRuntime:
         if sig.signal_id in self.coordinator.ids:
             return False
         self.coordinator.classify(sig)
-        body=format_signal(sig,levels)
+        option_context = await self._resolve_option_context(sig)
+        body=format_signal(sig,levels,options=option_context)
         with self.Session() as s:
             repo=SignalRepository(s)
             saved=repo.save_with_alert(
