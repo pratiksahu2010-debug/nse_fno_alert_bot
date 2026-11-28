@@ -12,7 +12,7 @@ log = logging.getLogger(__name__)
 
 class WebsocketManager:
     """Upstox V3 stream with explicit transport, snapshot and live-feed state."""
-    ACTIVE_MARKET_STATES = {"PRE_OPEN_START", "PRE_OPEN_END", "NORMAL_OPEN", "CLOSING_START", "CLOSING_END"}
+    ACTIVE_MARKET_STATES = {"NORMAL_OPEN"}
 
     def __init__(self, client, keys, decoder, on_tick, mode="full", stale_seconds=90, batch_size=500, before_connect=None):
         self.client = client
@@ -40,6 +40,7 @@ class WebsocketManager:
         self.received_market_info_packets = 0
         self.received_ticks = 0
         self.received_live_ticks = 0
+        self.blocked_market_ticks = 0
         self.reconnect_count = 0
         self.connection_attempts = 0
         self.before_connect = before_connect
@@ -99,7 +100,11 @@ class WebsocketManager:
                 self.received_live_ticks += 1
                 if self.received_live_ticks == 1:
                     log.info("Upstox V3 first live market tick received")
-            await self.on_tick(tick)
+                # Only an explicitly NORMAL_OPEN segment may reach strategies.
+                if self.instrument_market_open(tick.instrument_key):
+                    await self.on_tick(tick)
+                else:
+                    self.blocked_market_ticks += 1
 
     async def run(self):
         self.running = True
@@ -128,6 +133,7 @@ class WebsocketManager:
                     self.last_live_tick_at = None
                     self.last_tick_at = None
                     self.market_status = {}
+                    self.blocked_market_ticks = 0
                     self.last_seen.clear()
                     self.snapshot_seen.clear()
                     log.info("Upstox V3 websocket connected; sending subscriptions: instruments=%d mode=%s", len(self.keys), self.mode)
@@ -157,7 +163,16 @@ class WebsocketManager:
 
     @property
     def market_active(self):
-        return any(status in self.ACTIVE_MARKET_STATES for status in self.market_status.values())
+        # Pre-open, closing, CAS and unknown states are not normal trading.
+        return any(status == "NORMAL_OPEN" for status in self.market_status.values())
+
+    def instrument_market_open(self, instrument_key):
+        """Fail closed unless this instrument's exchange segment is NORMAL_OPEN."""
+        segment = str(instrument_key).split("|", 1)[0]
+        if segment in self.market_status:
+            return self.market_status[segment] == "NORMAL_OPEN"
+        # Synthetic keys used by isolated tests have no exchange prefix.
+        return bool(self.market_active and "|" not in str(instrument_key))
 
     def stop(self):
         self.running = False
@@ -186,4 +201,8 @@ class WebsocketManager:
         if self.market_closed:
             return []
         now = time.time()
-        return [key for key in self.keys if now - self.last_seen.get(key, 0) > self.stale_seconds]
+        return [
+            key for key in self.keys
+            if self.instrument_market_open(key)
+            and now - self.last_seen.get(key, 0) > self.stale_seconds
+        ]
