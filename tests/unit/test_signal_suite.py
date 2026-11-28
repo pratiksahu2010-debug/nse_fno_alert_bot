@@ -55,3 +55,17 @@ def test_one_minute_confirmation_must_match_direction_and_be_recent():
     }, index=index)
     assert suite._one_minute_confirmed(bullish, "CALL", end) is True
     assert suite._one_minute_confirmed(bullish, "PUT", end) is False
+
+
+def test_future_one_minute_bar_cannot_confirm_earlier_five_minute_candle():
+    suite = SignalSuite()
+    end = pd.Timestamp("2026-11-02 10:00:00+05:30").to_pydatetime()
+    index = pd.DatetimeIndex([
+        pd.Timestamp("2026-11-02 04:30:00+00:00"),
+        pd.Timestamp("2026-11-02 04:31:00+00:00"),
+    ])
+    future = pd.DataFrame({
+        "open": [100.0, 100.0], "high": [101.0, 102.0],
+        "low": [99.0, 99.5], "close": [100.5, 101.5],
+    }, index=index)
+    assert suite._one_minute_confirmed(future, "CALL", end) is False
