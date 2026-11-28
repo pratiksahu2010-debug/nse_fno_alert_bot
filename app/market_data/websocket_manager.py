@@ -197,12 +197,15 @@ class WebsocketManager:
         tick_age = self.tick_age_seconds(now)
         return bool(self.market_active and self.last_live_packet_at is not None and packet_age is not None and packet_age <= self.stale_seconds and tick_age is not None and tick_age <= self.stale_seconds)
 
+    def eligible_keys(self):
+        """Instrument keys whose exchange segment is explicitly NORMAL_OPEN."""
+        return [key for key in self.keys if self.instrument_market_open(key)]
+
     def stale_keys(self):
         if self.market_closed:
             return []
         now = time.time()
         return [
-            key for key in self.keys
-            if self.instrument_market_open(key)
-            and now - self.last_seen.get(key, 0) > self.stale_seconds
+            key for key in self.eligible_keys()
+            if now - self.last_seen.get(key, 0) > self.stale_seconds
         ]
