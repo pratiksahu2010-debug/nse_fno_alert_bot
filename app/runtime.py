@@ -212,7 +212,29 @@ class LiveRuntime:
                         self.day_refs[key]={'previous_close':float(parsed[-1].close)}
                 except Exception as exc: log.warning('Warmup failed for %s: %s',key,exc)
         await asyncio.gather(*(load(x) for x in self.universe.instruments))
-        log.info('Historical warmup complete: %d/%d instruments have 5m bars',sum(bool(self.hist.get(x['instrument_key'])) for x in self.universe.instruments),len(self.universe.instruments))
+        missing = self._warmup_missing_keys()
+        ready_count = len(self.universe.instruments) - len(missing)
+        log.info(
+            'Historical warmup complete: %d/%d instruments have usable 5m history and prior close',
+            ready_count, len(self.universe.instruments),
+        )
+        if missing:
+            preview = ', '.join(missing[:12])
+            suffix = '...' if len(missing) > 12 else ''
+            raise RuntimeError(
+                f'Upstox historical warmup incomplete: {len(missing)}/'
+                f'{len(self.universe.instruments)} instruments lack usable candles or prior close '
+                f'[{preview}{suffix}]. Live signal runtime will not start.'
+            )
+
+    def _warmup_missing_keys(self):
+        """Return instruments missing the minimum prior-session context."""
+        return sorted(
+            inst['instrument_key']
+            for inst in self.universe.instruments
+            if not self.hist.get(inst['instrument_key'])
+            or not self.day_refs.get(inst['instrument_key'], {}).get('previous_close')
+        )
     def _remember(self,c,minutes):
         target=self.one_hist if minutes==1 else self.hist
         df=target.setdefault(c.instrument_key,[])
