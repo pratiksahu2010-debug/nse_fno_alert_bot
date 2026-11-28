@@ -62,6 +62,8 @@ class UpstoxClient:
         return await self._get(f"/v3/historical-candle/intraday/{quote(key, safe='')}/{unit}/{interval}")
 
     async def authorize_market_feed(self):
+        # This authorize-URL endpoint returns JSON; the separate raw feed
+        # endpoint has a different Accept contract and is not called here.
         return await self._get("/v3/feed/market-data-feed/authorize")
 
     async def option_chain(self, underlying_key, expiry_date):
