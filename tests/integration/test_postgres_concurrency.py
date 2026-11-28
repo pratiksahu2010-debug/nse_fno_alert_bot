@@ -34,7 +34,7 @@ def postgres_engine():
 
 def test_postgres_migrations_apply_and_verify(postgres_engine):
     result = verify_migrations(postgres_engine)
-    assert result == {"ok": True, "current_version": 6}
+    assert result == {"ok": True, "current_version": 7}
 
 
 def test_postgres_migrations_adopt_existing_legacy_schema_without_losing_rows(postgres_engine):
@@ -70,10 +70,10 @@ def test_postgres_migrations_adopt_existing_legacy_schema_without_losing_rows(po
         result = apply_migrations(legacy_engine)
         assert result == {
             "ok": True,
-            "newly_applied": [1, 2, 3, 4, 5, 6],
-            "current_version": 6,
+            "newly_applied": [1, 2, 3, 4, 5, 6, 7],
+            "current_version": 7,
         }
-        assert verify_migrations(legacy_engine) == {"ok": True, "current_version": 6}
+        assert verify_migrations(legacy_engine) == {"ok": True, "current_version": 7}
 
         with legacy_engine.connect() as connection:
             row = connection.execute(
