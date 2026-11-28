@@ -9,6 +9,18 @@ class Outbox:
         row=self.s.scalar(select(OutboxRow).where(or_(OutboxRow.status=="PENDING",(OutboxRow.status=="LEASED")&(OutboxRow.lease_until<now))).order_by(OutboxRow.id).with_for_update(skip_locked=True).limit(1))
         if not row:return None
         row.status="LEASED";row.lease_owner=f"{worker}:{uuid.uuid4().hex}";row.lease_until=now+timedelta(seconds=seconds);row.attempts+=1;self.s.commit();return row
+    def renew(self,row_id,worker,seconds=60):
+        """Extend a live lease only while the caller still owns its fencing token."""
+        now=datetime.now(timezone.utc)
+        row=self.s.get(OutboxRow,row_id)
+        if not row or row.status!="LEASED" or row.lease_owner!=worker:
+            return False
+        if row.lease_until is None or row.lease_until < now:
+            return False
+        row.lease_until=now+timedelta(seconds=seconds)
+        self.s.commit()
+        return True
+
     def complete(self,row_id,worker):
         row=self.s.get(OutboxRow,row_id)
         if row and row.status=="LEASED" and row.lease_owner==worker:
