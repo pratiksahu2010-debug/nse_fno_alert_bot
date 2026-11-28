@@ -66,6 +66,12 @@ class UpstoxClient:
         # endpoint has a different Accept contract and is not called here.
         return await self._get("/v3/feed/market-data-feed/authorize")
 
+    async def option_contracts(self, underlying_key, expiry_date=None):
+        params = {"instrument_key": underlying_key}
+        if expiry_date:
+            params["expiry_date"] = expiry_date
+        return await self._get("/v2/option/contract", params)
+
     async def option_chain(self, underlying_key, expiry_date):
         return await self._get(
             "/v2/option/chain",

@@ -26,6 +26,20 @@ def readiness_snapshot(engine, runtime, initializing=False, startup_error=None):
     feed_connected = bool(ws is not None and ws.connected)
     feed_fresh = bool(feed_connected and ws.feed_fresh())
     tick_age = ws.tick_age_seconds() if ws is not None else None
+    stale_instruments = ws.stale_keys() if ws is not None and hasattr(ws, "stale_keys") else None
+    subscribed_instruments = len(getattr(ws, "keys", [])) if ws is not None else 0
+    eligible_keys = ws.eligible_keys() if ws is not None and hasattr(ws, "eligible_keys") else None
+    eligible_instruments = len(eligible_keys) if eligible_keys is not None else None
+    fresh_instruments = (
+        max(0, eligible_instruments - len(stale_instruments))
+        if stale_instruments is not None and eligible_instruments is not None else None
+    )
+    instrument_freshness = None
+    if stale_instruments is not None and eligible_instruments is not None:
+        instrument_freshness = (
+            True if getattr(ws, "market_closed", False)
+            else bool(eligible_instruments > 0 and not stale_instruments)
+        )
     runtime_running = bool(runtime is not None and runtime.running)
 
     settings = getattr(runtime, "settings", None) if runtime is not None else None
@@ -53,6 +67,8 @@ def readiness_snapshot(engine, runtime, initializing=False, startup_error=None):
         "telegram_configured": telegram_configured,
         "telegram_worker_running": telegram_worker_running,
     }
+    if instrument_freshness is not None:
+        checks["instrument_freshness"] = instrument_freshness
     reasons = [name for name, passed in checks.items() if not passed]
 
     return {
@@ -67,6 +83,8 @@ def readiness_snapshot(engine, runtime, initializing=False, startup_error=None):
         "feed_tick_age_seconds": tick_age,
         "feed_packet_age_seconds": ws.packet_age_seconds() if ws is not None and hasattr(ws, "packet_age_seconds") else None,
         "feed_market_status": getattr(ws, "market_status", {}) if ws is not None else {},
+        "feed_cas_market_status": getattr(ws, "cas_market_status", {}) if ws is not None else {},
+        "feed_pre_open_session_status": getattr(ws, "pre_open_session_status", {}) if ws is not None else {},
         "feed_market_closed": getattr(ws, "market_closed", False) if ws is not None else False,
         "feed_market_active": getattr(ws, "market_active", False) if ws is not None else False,
         "feed_market_info_received": bool(ws is not None and getattr(ws, "last_market_info_at", None)),
@@ -77,7 +95,14 @@ def readiness_snapshot(engine, runtime, initializing=False, startup_error=None):
         "feed_market_info_packet_count": getattr(ws, "received_market_info_packets", 0) if ws is not None else 0,
         "feed_reconnect_count": getattr(ws, "reconnect_count", 0) if ws is not None else 0,
         "feed_stale_seconds": ws.stale_seconds if ws is not None else None,
-        "feed_received_ticks": ws.received_ticks if ws is not None else 0,
+        "feed_received_ticks": getattr(ws, "received_ticks", 0) if ws is not None else 0,
+        "feed_blocked_market_ticks": getattr(ws, "blocked_market_ticks", 0) if ws is not None else 0,
+        "feed_subscribed_instruments": subscribed_instruments,
+        "feed_eligible_instruments": eligible_instruments,
+        "feed_fresh_instruments": fresh_instruments,
+        "feed_stale_instruments": len(stale_instruments) if stale_instruments is not None else None,
+        "feed_stale_instrument_keys": stale_instruments,
+        "signal_suite_enabled": getattr(settings, "enable_signal_suite", False),
         "telegram_configured": telegram_configured,
         "telegram_worker_running": telegram_worker_running,
         "alert_only": True,

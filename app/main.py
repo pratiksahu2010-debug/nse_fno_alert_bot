@@ -95,6 +95,13 @@ async def health():
     feed = bool(ws and ws.connected)
     feed_fresh = bool(ws and ws.feed_fresh())
     stale = ws.stale_keys() if ws else []
+    eligible = ws.eligible_keys() if ws and hasattr(ws, "eligible_keys") else []
+    instrument_fresh = bool(
+        ws and (
+            ws.market_closed
+            or (eligible and not stale)
+        )
+    )
     telegram_configured = bool(
         runtime is not None
         and runtime.settings.telegram_bot_token
@@ -109,7 +116,7 @@ async def health():
     )
     ready = bool(
         db and runtime is not None and runtime.running and feed_fresh
-        and telegram_configured and telegram_worker_running
+        and instrument_fresh and telegram_configured and telegram_worker_running
     )
     return {
         "ok": ready,
@@ -122,6 +129,8 @@ async def health():
         "feed_tick_age_seconds": ws.tick_age_seconds() if ws else None,
         "feed_packet_age_seconds": ws.packet_age_seconds() if ws else None,
         "feed_market_status": ws.market_status if ws else {},
+        "feed_cas_market_status": getattr(ws, "cas_market_status", {}) if ws else {},
+        "feed_pre_open_session_status": getattr(ws, "pre_open_session_status", {}) if ws else {},
         "feed_market_closed": ws.market_closed if ws else False,
         "feed_market_active": ws.market_active if ws else False,
         "feed_subscribed_at": ws.subscribed_at if ws else None,
@@ -134,10 +143,15 @@ async def health():
         "feed_reconnect_count": ws.reconnect_count if ws else 0,
         "feed_received_ticks": ws.received_ticks if ws else 0,
         "stale_instruments": len(stale),
+        "eligible_instruments": len(eligible),
+        "fresh_instruments": max(0, len(eligible) - len(stale)),
+        "instrument_freshness": instrument_fresh,
+        "feed_blocked_market_ticks": getattr(ws, "blocked_market_ticks", 0) if ws else 0,
         "telegram_configured": telegram_configured,
         "telegram_worker_running": telegram_worker_running,
         "universe_version": runtime.universe.version if runtime else None,
         "universe_instruments": len(runtime.universe.instruments) if runtime else 0,
+        "signal_suite_enabled": settings.enable_signal_suite,
         "alert_only": True,
         "order_placement_enabled": False,
     }
@@ -169,9 +183,17 @@ async def ping():
 
 @app.get("/")
 async def root():
+    strategies = ["ORB_GAP", "MOMENTUM_EXPLOSION"]
+    if settings.enable_signal_suite:
+        strategies.extend([
+            "BIG_MOMENTUM", "VOLUME_BREAKOUT", "BREAKOUT_RETEST",
+            "TREND_CONTINUATION", "PULLBACK_RECOVERY", "VWAP_RECLAIM",
+            "MTF_TREND_ALIGNMENT",
+        ])
     return {
         "service": "NSE F&O Signal Alert Bot",
-        "strategies": ["ORB_GAP", "MOMENTUM_EXPLOSION"],
+        "strategies": strategies,
+        "signal_suite_enabled": settings.enable_signal_suite,
         "alert_only": True,
         "order_placement_enabled": False,
     }

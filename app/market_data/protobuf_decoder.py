@@ -108,22 +108,41 @@ def _first_level(buf):
 
 
 def _market_status(buf):
-    """Decode MarketInfo.segmentStatus using the published V3 enum values."""
+    """Decode all MarketInfo maps from the published V3 protobuf schema."""
     names = {0: "PRE_OPEN_START", 1: "PRE_OPEN_END", 2: "NORMAL_OPEN", 3: "NORMAL_CLOSE", 4: "CLOSING_START", 5: "CLOSING_END"}
-    statuses = {}
+    segment_status = {}
+    cas_status = {}
+    pre_open_status = {}
     for number, wire, value in _fields(buf):
-        if number != 1 or wire != 2:
+        if wire != 2 or number not in (1, 2, 3):
             continue
         key = None
         status = None
+        updated_time = None
         for entry_number, entry_wire, entry_value in _fields(value):
             if entry_number == 1 and entry_wire == 2:
                 key = entry_value.decode("utf-8")
-            elif entry_number == 2 and entry_wire == 0:
+            elif number == 1 and entry_number == 2 and entry_wire == 0:
                 status = names.get(entry_value, "UNKNOWN_" + str(entry_value))
-        if key is not None and status is not None:
-            statuses[key] = status
-    return statuses
+            elif number in (2, 3) and entry_number == 2 and entry_wire == 2:
+                for info_number, info_wire, info_value in _fields(entry_value):
+                    if info_number == 1 and info_wire == 2:
+                        status = info_value.decode("utf-8")
+                    elif info_number == 2 and info_wire == 0:
+                        updated_time = info_value
+        if key is None or status is None:
+            continue
+        if number == 1:
+            segment_status[key] = status
+        elif number == 2:
+            cas_status[key] = {"status": status, "updated_time": updated_time}
+        else:
+            pre_open_status[key] = {"status": status, "updated_time": updated_time}
+    return {
+        "segment_status": segment_status,
+        "cas_market_status": cas_status,
+        "pre_open_session_status": pre_open_status,
+    }
 
 
 def decode_market_data_packet(payload: bytes):
@@ -153,7 +172,14 @@ def decode_market_data_packet(payload: bytes):
     packet_names = {0: "initial_feed", 1: "live_feed", 2: "market_info"}
     packet_name = packet_names.get(packet_type, "unknown")
     if packet_type == 2:
-        return {"packet_type": packet_name, "ticks": [], "market_status": market_info or {}}
+        info = market_info or {}
+        return {
+            "packet_type": packet_name,
+            "ticks": [],
+            "market_status": info.get("segment_status", {}),
+            "cas_market_status": info.get("cas_market_status", {}),
+            "pre_open_session_status": info.get("pre_open_session_status", {}),
+        }
 
     ticks = []
     for key, feed in feeds:
