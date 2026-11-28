@@ -62,3 +62,11 @@ def test_normal_open_live_tick_reaches_strategy_callback():
     assert ws.received_live_ticks == 1
     assert ws.blocked_market_ticks == 0
     assert seen == ["tick"]
+
+
+def test_stale_keys_only_include_normal_open_instruments():
+    ws, _ = manager("NORMAL_OPEN")
+    ws.keys = ["NSE_EQ|ACTIVE", "NSE_FO|CLOSED"]
+    ws.market_status["NSE_FO"] = "NORMAL_CLOSE"
+    assert ws.eligible_keys() == ["NSE_EQ|ACTIVE"]
+    assert ws.stale_keys() == ["NSE_EQ|ACTIVE"]
