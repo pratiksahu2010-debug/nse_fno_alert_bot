@@ -175,14 +175,16 @@ class WebsocketManager:
     def market_active(self):
         # Pre-open, closing, CAS and unknown states are not normal trading.
         return any(
-            status == "NORMAL_OPEN" and segment not in self.cas_market_status
+            status == "NORMAL_OPEN"
+            and segment not in self.cas_market_status
+            and segment not in self.pre_open_session_status
             for segment, status in self.market_status.items()
         )
 
     def instrument_market_open(self, instrument_key):
         """Fail closed unless this instrument's exchange segment is NORMAL_OPEN."""
         segment = str(instrument_key).split("|", 1)[0]
-        if segment in self.cas_market_status:
+        if segment in self.cas_market_status or segment in self.pre_open_session_status:
             return False
         if segment in self.market_status:
             return self.market_status[segment] == "NORMAL_OPEN"
