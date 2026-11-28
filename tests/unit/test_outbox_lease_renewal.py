@@ -20,7 +20,6 @@ def test_lease_can_be_renewed_only_by_current_unexpired_owner():
             row_id = row.id
             old_expiry = row.lease_until
             assert Outbox(session).renew(row_id, token, seconds=120) is True
-            session.refresh(row)
             assert row.lease_until > old_expiry
             assert Outbox(session).renew(row_id, "other-worker", seconds=60) is False
             row.lease_until = datetime.now(timezone.utc) - timedelta(seconds=1)
