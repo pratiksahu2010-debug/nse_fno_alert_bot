@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 from app.readiness import readiness_snapshot
 
 
@@ -50,11 +52,29 @@ class FakeFeed:
         return 0.0 if self.fresh else 120.0
 
 
+class FakeTask:
+    def __init__(self, running=True):
+        self.running = running
+
+    def get_name(self):
+        return "telegram-outbox"
+
+    def done(self):
+        return not self.running
+
+
 class FakeRuntime:
-    def __init__(self, connected=True, running=True, universe_valid=True, feed_fresh=True):
+    def __init__(self, connected=True, running=True, universe_valid=True,
+                 feed_fresh=True, telegram_configured=True,
+                 telegram_worker_running=True):
         self.running = running
         self.ws = FakeFeed(connected, feed_fresh)
         self.universe = FakeUniverse(universe_valid)
+        self.settings = SimpleNamespace(
+            telegram_bot_token="token" if telegram_configured else "",
+            telegram_chat_id="chat" if telegram_configured else "",
+        )
+        self.tasks = [FakeTask(telegram_worker_running)]
 
 
 def test_readiness_passes_when_all_required_dependencies_are_ready():
@@ -69,8 +89,12 @@ def test_readiness_passes_when_all_required_dependencies_are_ready():
         "universe_valid": True,
         "feed_connected": True,
         "feed_fresh": True,
+        "telegram_configured": True,
+        "telegram_worker_running": True,
     }
     assert result["feed_tick_age_seconds"] == 0.0
+    assert result["telegram_configured"] is True
+    assert result["telegram_worker_running"] is True
     assert result["alert_only"] is True
     assert result["order_placement_enabled"] is False
 
@@ -125,3 +149,21 @@ def test_readiness_fails_when_runtime_is_not_running():
 
     assert result["ready"] is False
     assert "runtime" in result["not_ready_reasons"]
+
+
+def test_readiness_fails_when_telegram_credentials_are_missing():
+    result = readiness_snapshot(
+        FakeEngine(), FakeRuntime(telegram_configured=False)
+    )
+
+    assert result["ready"] is False
+    assert "telegram_configured" in result["not_ready_reasons"]
+
+
+def test_readiness_fails_when_telegram_outbox_worker_has_exited():
+    result = readiness_snapshot(
+        FakeEngine(), FakeRuntime(telegram_worker_running=False)
+    )
+
+    assert result["ready"] is False
+    assert "telegram_worker_running" in result["not_ready_reasons"]

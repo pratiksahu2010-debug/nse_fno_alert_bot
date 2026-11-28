@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.market_data.models import Candle
+from app.market_data.candle_builder import CandleBuilder
 from app.runtime import LiveRuntime
 
 
@@ -29,10 +30,14 @@ def _runtime(client, keys):
     runtime = object.__new__(LiveRuntime)
     runtime._repair_lock = __import__("asyncio").Lock()
     runtime.client = client
-    runtime.settings = SimpleNamespace(timezone="Asia/Kolkata")
+    runtime.settings = SimpleNamespace(timezone="Asia/Kolkata", orb_range_minutes=15)
     runtime.universe = SimpleNamespace(instruments=[{"instrument_key": key} for key in keys])
+    runtime.one = CandleBuilder(1)
+    runtime.five = CandleBuilder(5)
     runtime.hist = {}
     runtime.one_hist = {}
+    runtime.day_refs = {}
+    runtime.open_ranges = {}
     runtime.repair_blocked_keys = set()
     return runtime
 

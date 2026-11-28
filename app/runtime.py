@@ -39,12 +39,12 @@ class LiveRuntime:
     async def start(self):
         if not self.settings.upstox_access_token: raise RuntimeError('UPSTOX_ACCESS_TOKEN missing')
         self.client=UpstoxClient(self.settings.upstox_access_token)
-        self.running=True
         self.shadow_actors.start()
         self.ws=WebsocketManager(self.client,[x['instrument_key'] for x in self.universe.instruments],decode_market_data,self.on_tick,stale_seconds=self.settings.websocket_stale_seconds,before_connect=self._repair_after_reconnect)
         await self._warmup()
         self._restore_module_state()
         self.tasks=[asyncio.create_task(self.ws.run(),name='upstox-v3-feed'),asyncio.create_task(DeliveryWorker(self.Session,self.settings).run(),name='telegram-outbox')]
+        self.running=True
         log.info('Runtime started: universe=%s instruments=%d strategies=ORB_GAP,MOMENTUM_EXPLOSION',self.universe.version,len(self.universe.instruments))
     async def stop(self):
         self.running=False
@@ -102,7 +102,65 @@ class LiveRuntime:
                     failed.append(key)
                     log.warning('Candle gap repair failed for %s; signals remain blocked: %s',key,exc)
             await asyncio.gather(*(repair(inst) for inst in self.universe.instruments))
+            completed_at=datetime.now(timezone.utc)
+            for inst in self.universe.instruments:
+                key=inst['instrument_key']
+                if key not in self.repair_blocked_keys:
+                    self._restore_opening_range_from_history(key,completed_at)
+            # A cumulative daily volume counter jumps over all trades during a
+            # disconnect. Discard the reconnect interval rather than attributing
+            # the whole gap to one candle or creating partial OHLCV bars.
+            self.one.reset_after_reconnect(completed_at)
+            self.five.reset_after_reconnect(completed_at)
             log.info('Reconnect candle repair complete: repaired=%d/%d blocked=%d',repaired,len(self.universe.instruments),len(failed))
+
+    def _restore_opening_range_from_history(self,key,now):
+        """Rebuild today's ORB range and exact 09:15 open from repaired bars."""
+        from datetime import time,timedelta
+        from zoneinfo import ZoneInfo
+
+        zone=ZoneInfo(self.settings.timezone)
+        today=now.astimezone(zone).date()
+        session_start=datetime.combine(today,time(9,15),tzinfo=zone)
+        range_end=session_start+timedelta(minutes=self.settings.orb_range_minutes)
+        today_bars=[]
+        for candle in self.hist.get(key,[]):
+            start=candle.start.astimezone(zone)
+            end=candle.end.astimezone(zone)
+            if start.date()==today:
+                today_bars.append((start,end,candle))
+        opening=next((c for start,_,c in today_bars if start.time().replace(tzinfo=None)==time(9,15)),None)
+        if opening is not None:
+            self.day_refs.setdefault(key,{})['open']=float(opening.open)
+        range_bars=[c for start,end,c in today_bars if start>=session_start and end<=range_end]
+        if range_bars:
+            self.open_ranges[(key,today)]={
+                'high':max(float(c.high) for c in range_bars),
+                'low':min(float(c.low) for c in range_bars),
+                'count':len(range_bars),
+            }
+
+    def _refresh_previous_close_from_history(self,key,now):
+        """Roll the gap reference forward to the most recent completed prior session."""
+        from zoneinfo import ZoneInfo
+
+        local_day=now.astimezone(ZoneInfo(self.settings.timezone)).date()
+        prior=[
+            candle for candle in self.hist.get(key,[])
+            if candle.end.astimezone(ZoneInfo(self.settings.timezone)).date()<local_day
+        ]
+        if prior:
+            latest=max(prior,key=lambda candle:candle.end)
+            self.day_refs.setdefault(key,{})['previous_close']=float(latest.close)
+
+    def _remember_session_open(self,c):
+        """Use the actual 09:15 five-minute candle open, never an arbitrary tick."""
+        from datetime import time
+        from zoneinfo import ZoneInfo
+
+        local=c.start.astimezone(ZoneInfo(self.settings.timezone))
+        if local.time().replace(tzinfo=None)==time(9,15):
+            self.day_refs.setdefault(c.instrument_key,{})['open']=float(c.open)
 
     async def on_tick(self,tick):
         # Never evaluate or alert on an instrument whose reconnect gap is unresolved.
@@ -112,10 +170,6 @@ class LiveRuntime:
         self.shadow_actors.submit(tick)
         self.one.add(tick); self.five.add(tick)
         now=tick.timestamp
-        local=now.astimezone(__import__('zoneinfo').ZoneInfo(self.settings.timezone))
-        if local.hour==9 and local.minute>=15 and local.minute<30:
-            refs=self.day_refs.setdefault(tick.instrument_key,{})
-            if 'open' not in refs and local.date()==datetime.now(__import__('zoneinfo').ZoneInfo(self.settings.timezone)).date(): refs['open']=tick.price
         for c in self.one.flush_before(now): self._remember(c,1)
         for c in self.five.flush_before(now): await self._on_five(c)
     def _restore_module_state(self):
@@ -156,28 +210,44 @@ class LiveRuntime:
                 key=inst['instrument_key']
                 try:
                     hist=await self.client.historical_candles(key,'minutes',5,end.isoformat(),start.isoformat())
-                    candles=hist.get('data',{}).get('candles',[])
-                    parsed=[]
-                    for row in reversed(candles):
-                        ts=datetime.fromisoformat(row[0]); parsed.append(Candle(key,ts,ts+__import__('datetime').timedelta(minutes=5),float(row[1]),float(row[2]),float(row[3]),float(row[4]),float(row[5]),'historical'))
+                    data=hist.get('data') if isinstance(hist,dict) else None
+                    if not isinstance(data,dict) or not isinstance(data.get('candles'),list):
+                        raise ValueError('Upstox historical 5m response is missing data.candles')
+                    parsed=parse_upstox_candles(
+                        key,data['candles'],5,
+                        now=datetime.now(timezone.utc),
+                        timezone_name=self.settings.timezone,
+                    )
                     self.hist[key]=parsed[-500:]
                     # The final completed 5m candle in the historical response is the
                     # prior session close; avoid a separate daily endpoint call per symbol.
                     if parsed:
                         self.day_refs[key]={'previous_close':float(parsed[-1].close)}
-                    # Fetch the true 09:15 regular-session open only while the market is
-                    # open. Outside market hours ORB remains safely disabled until next day.
-                    current=datetime.now(ZoneInfo(self.settings.timezone))
-                    if __import__('datetime').time(9,15) <= current.time() <= __import__('datetime').time(15,30):
-                        intra=await self.client.intraday_candles(key,'minutes',1)
-                        today_rows=intra.get('data',{}).get('candles',[])
-                        for bar in sorted(today_rows,key=lambda x:x[0]):
-                            stamp=datetime.fromisoformat(bar[0]).astimezone(ZoneInfo(self.settings.timezone))
-                            if stamp.date()==today and stamp.time().hour==9 and stamp.time().minute==15:
-                                self.day_refs.setdefault(key,{})['open']=float(bar[1]); break
                 except Exception as exc: log.warning('Warmup failed for %s: %s',key,exc)
         await asyncio.gather(*(load(x) for x in self.universe.instruments))
-        log.info('Historical warmup complete: %d/%d instruments have 5m bars',sum(bool(self.hist.get(x['instrument_key'])) for x in self.universe.instruments),len(self.universe.instruments))
+        missing = self._warmup_missing_keys()
+        ready_count = len(self.universe.instruments) - len(missing)
+        log.info(
+            'Historical warmup complete: %d/%d instruments have usable 5m history and prior close',
+            ready_count, len(self.universe.instruments),
+        )
+        if missing:
+            preview = ', '.join(missing[:12])
+            suffix = '...' if len(missing) > 12 else ''
+            raise RuntimeError(
+                f'Upstox historical warmup incomplete: {len(missing)}/'
+                f'{len(self.universe.instruments)} instruments lack usable candles or prior close '
+                f'[{preview}{suffix}]. Live signal runtime will not start.'
+            )
+
+    def _warmup_missing_keys(self):
+        """Return instruments missing the minimum prior-session context."""
+        return sorted(
+            inst['instrument_key']
+            for inst in self.universe.instruments
+            if not self.hist.get(inst['instrument_key'])
+            or not self.day_refs.get(inst['instrument_key'], {}).get('previous_close')
+        )
     def _remember(self,c,minutes):
         target=self.one_hist if minutes==1 else self.hist
         df=target.setdefault(c.instrument_key,[])
@@ -246,9 +316,13 @@ class LiveRuntime:
         if existing and c.start<=existing[-1].start:
             return
         self._remember(c,5)
+        self._remember_session_open(c)
+        self._refresh_previous_close_from_history(c.instrument_key,c.end)
         rows=self.hist[c.instrument_key]
         await self._manage_trades(c, rows)
-        if len(rows)<25:return
+        # Momentum enforces its own indicator warmup; ORB must still evaluate
+        # from the first completed session candles even when historical warmup
+        # for this instrument was unavailable.
         df=pd.DataFrame([{"open":x.open,"high":x.high,"low":x.low,"close":x.close,"volume":x.volume} for x in rows],index=pd.DatetimeIndex(pd.to_datetime([x.start for x in rows],utc=True)))
         inst=next((x for x in self.universe.instruments if x["instrument_key"]==c.instrument_key),None)
         if not inst:return

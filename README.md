@@ -4,14 +4,14 @@ Alert-only Python 3.11 service. It does not contain an order placement, modifica
 
 ## Strategies (exactly two)
 
-* **ORB + GAP**: uses the actual regular-session open and a completed 5/10/15-minute opening range. The default range is 15 minutes (09:15–09:30 IST); entries are completed 5-minute closes through the range boundary, cutoff 11:30 IST. A directional gap is classified at 1%, 2%, and 3%. VWAP/RVOL are optional context only.
-* **Momentum Explosion**: completed 5-minute candles, EMA 9/21, ATR 14, prior 10-candle structure and either RVOL >=1.5 or candle range >=1.2 ATR. No MACD, RSI, mandatory ADX/VWAP, Supertrend, or 15-minute context. Default cutoff 15:00 IST, 30-minute per-symbol cooldown.
+* **ORB + GAP**: uses the actual 09:15 regular-session open and a completed 5/10/15-minute opening range. The default range is 15 minutes (09:15–09:30 IST); entries are completed 5-minute closes through the range boundary, cutoff 11:30 IST. A directional gap is classified at 1%, 2%, and 3%. VWAP/RVOL contribute optional context to the alert quality metadata.
+* **Momentum Explosion**: completed 5-minute candles with EMA 9/21 alignment and a close beyond the prior 10-candle high/low; ADX must be at least 18 and RVOL at least 1.5. A 0–100 score (default minimum 75) incorporates EMA position, ADX, RSI, MACD histogram, VWAP alignment, RVOL strength, ATR expansion and candle quality. Completed 15-minute EMA/ADX context is advisory metadata, not a hard gate. Default cutoff 15:00 IST, 30-minute per-symbol cooldown.
 
 Both modules are independent. Coordinator preserves same-direction confluence and opposite-direction conflicts. Same-day signals from separate modules are not suppressed.
 
 ## Safety and execution model
 
-The bot monitors underlying instruments. Entry, SL, TP1 and TP2 are underlying price levels, not option premiums. A signal is rejected when a valid structural stop cannot be calculated. Targets default to 1R and 2R. Telegram delivery uses a persistent outbox. No broker order endpoint is called anywhere in the project. The service is signal-only: it never places, modifies, or cancels orders.
+The bot monitors underlying instruments. The **Call/Put** label is the directional bias on the underlying; this release does not resolve a specific option contract, strike, expiry or option premium. Entry, SL, TP1 and TP2 are underlying price levels, not option premiums. A signal is rejected when a valid structural stop cannot be calculated. Targets default to 1R and 2R. Telegram delivery uses a persistent outbox. No broker order endpoint is called anywhere in the project. The service is signal-only: it never places, modifies, or cancels orders.
 
 ## Installation
 
@@ -34,7 +34,7 @@ Historical candle APIs are V3 (`minutes/1`, etc.). Upstox V3 minute history has 
 
 ## F&O eligible symbols and instrument mapping
 
-`config/fno_eligible_symbols.txt` currently contains 218 individual-security symbols. Its checked-in header records that it was assembled from user-provided NSE `fo_mktlots.csv` and `qtyfreeze.csv` files dated 2026-11-23. This is a reviewed input list, not independent proof that every symbol remains eligible for a later trading date. Before a release, cross-check it against the official NSE F&O eligible-underlying list for the intended trading date. Do not infer eligibility from the Upstox instrument master alone.
+`config/fno_eligible_symbols.txt` currently contains 218 individual-security symbols. Its checked-in header records the NSE `fo_mktlots.csv` / `qtyfreeze.csv` base snapshot dated 2026-11-23, reconciled with NSE circulars NSE/FAOP/77353 (add ACUTAAS/APARINDS) and NSE/FAOP/76497 (remove IEX/IREDA), effective 2026-11-25. This is a reviewed input list, not independent proof that every symbol remains eligible for a later trading date. Before a release, cross-check it against the official NSE daily F&O contract file for the intended trading date. Do not infer eligibility from the Upstox instrument master alone.
 
 At application startup, the bot downloads the Upstox NSE BOD instrument master using `UPSTOX_ACCESS_TOKEN` and maps the reviewed 218 symbols to their NSE_EQ instrument keys, plus NIFTY and BANKNIFTY index keys. Startup fails closed if the token is missing, any reviewed symbol cannot be resolved, or the resulting universe fails strict validation. The validated snapshot is written to `UNIVERSE_PATH` (default `config/nse_fno_universe.json`). The Upstox BOD file is an instrument catalogue, not the source of F&O eligibility; the reviewed symbol file remains the eligibility filter.
 
@@ -54,9 +54,9 @@ Render settings:
 
 * Build: `pip install -r requirements.txt`
 * Start: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-* Health: `/health`
+* Render liveness health check: `/live`
+* Runtime health details: `/health` and `/status`
 * Readiness: `/ready`
-* Liveness: `/live`
 
 Set all variables from `.env.example` in Render. `/ready` returns HTTP 503 until the database, runtime, full validated universe, and feed are ready. `/health` reports database, runtime, feed and stale-instrument details. `/ping` is keepalive only and never sends a Telegram message.
 

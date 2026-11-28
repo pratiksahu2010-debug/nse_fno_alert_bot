@@ -1,5 +1,5 @@
 def readiness_snapshot(engine, runtime, initializing=False, startup_error=None):
-    """Return dependency-aware readiness without changing the legacy health contract."""
+    """Return dependency-aware readiness, including the alert-delivery path."""
     database = False
     try:
         with engine.connect() as connection:
@@ -28,6 +28,21 @@ def readiness_snapshot(engine, runtime, initializing=False, startup_error=None):
     tick_age = ws.tick_age_seconds() if ws is not None else None
     runtime_running = bool(runtime is not None and runtime.running)
 
+    settings = getattr(runtime, "settings", None) if runtime is not None else None
+    telegram_configured = bool(
+        settings is not None
+        and settings.telegram_bot_token
+        and settings.telegram_chat_id
+    )
+    tasks = getattr(runtime, "tasks", []) if runtime is not None else []
+    delivery_task = next(
+        (task for task in tasks if task.get_name() == "telegram-outbox"),
+        None,
+    )
+    telegram_worker_running = bool(
+        delivery_task is not None and not delivery_task.done()
+    )
+
     checks = {
         "database": database,
         "runtime": runtime_running,
@@ -35,6 +50,8 @@ def readiness_snapshot(engine, runtime, initializing=False, startup_error=None):
         "universe_valid": universe_valid,
         "feed_connected": feed_connected,
         "feed_fresh": feed_fresh,
+        "telegram_configured": telegram_configured,
+        "telegram_worker_running": telegram_worker_running,
     }
     reasons = [name for name, passed in checks.items() if not passed]
 
@@ -50,6 +67,8 @@ def readiness_snapshot(engine, runtime, initializing=False, startup_error=None):
         "feed_tick_age_seconds": tick_age,
         "feed_stale_seconds": ws.stale_seconds if ws is not None else None,
         "feed_received_ticks": ws.received_ticks if ws is not None else 0,
+        "telegram_configured": telegram_configured,
+        "telegram_worker_running": telegram_worker_running,
         "alert_only": True,
         "order_placement_enabled": False,
     }

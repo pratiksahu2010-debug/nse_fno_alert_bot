@@ -16,6 +16,7 @@ class FakeEngine:
 class FakeContext:
     def __enter__(self):
         return FakeConnection()
+
     def __exit__(self, *args):
         return False
 
@@ -23,8 +24,17 @@ class FakeContext:
 class FakeUniverse:
     instruments = [{"instrument_key": "X"}]
     version = "test"
+
     def validate(self):
         return True
+
+
+class FakeTask:
+    def get_name(self):
+        return "telegram-outbox"
+
+    def done(self):
+        return False
 
 
 def runtime_with_feed(fresh):
@@ -35,7 +45,17 @@ def runtime_with_feed(fresh):
         feed_fresh=lambda: fresh,
         tick_age_seconds=lambda: 2.0 if fresh else 120.0,
     )
-    return SimpleNamespace(universe=FakeUniverse(), ws=ws, running=True)
+    settings = SimpleNamespace(
+        telegram_bot_token="test-token",
+        telegram_chat_id="test-chat",
+    )
+    return SimpleNamespace(
+        universe=FakeUniverse(),
+        ws=ws,
+        running=True,
+        settings=settings,
+        tasks=[FakeTask()],
+    )
 
 
 def test_readiness_requires_recent_feed_tick_not_just_connected_socket():

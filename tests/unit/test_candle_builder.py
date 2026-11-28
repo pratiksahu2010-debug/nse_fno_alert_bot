@@ -90,3 +90,26 @@ def test_dedup_state_is_released_when_bar_closes():
     assert len(builder.seen) == 1
     builder.flush_before(start + timedelta(minutes=1))
     assert builder.seen == {}
+
+
+def test_reconnect_discards_partial_bar_and_rebaselines_cumulative_volume():
+    builder = CandleBuilder(5)
+    start = datetime(2026, 1, 1, 4, 0, tzinfo=timezone.utc)
+    builder.add(Tick("X", start, 100, cumulative_volume=1000))
+    builder.add(Tick("X", start + timedelta(minutes=1), 101, cumulative_volume=1010))
+
+    builder.reset_after_reconnect(start + timedelta(minutes=2, seconds=30))
+
+    # The incomplete pre-reconnect interval and stale ticks from that interval
+    # must not be emitted as a candle.
+    builder.add(Tick("X", start + timedelta(minutes=2), 102, cumulative_volume=1020))
+    assert builder.flush_before(start + timedelta(minutes=5)) == []
+
+    next_bar = start + timedelta(minutes=5)
+    builder.add(Tick("X", next_bar, 103, cumulative_volume=1025))
+    builder.add(Tick("X", next_bar + timedelta(seconds=1), 104, cumulative_volume=1030))
+    out = builder.flush_before(next_bar + timedelta(minutes=5))
+
+    assert len(out) == 1
+    assert out[0].start == next_bar
+    assert out[0].volume == 5

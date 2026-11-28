@@ -1,11 +1,12 @@
 # NSE F&O individual-security underlyings
-# Source: user-provided NSE fo_mktlots.csv and qtyfreeze.csv
-# Validated: 2026-11-23; contract columns present: NOV-26, DEC-26, JAN-27
-# 218 individual-security symbols; six index contracts intentionally excluded.
-# Do not add historical tracker introductions/exclusions unless confirmed in current NSE files.
+# Base list: NSE fo_mktlots.csv and qtyfreeze.csv, 2026-11-23.
+# Eligibility updated using NSE circulars effective 2026-11-25.
+# Add ACUTAAS and APARINDS (NSE/FAOP/77353); remove IEX and IREDA (NSE/FAOP/76497).
+# 218 individual-security symbols; index contracts are maintained separately.
 360ONE
 ABB
 ABCAPITAL
+ACUTAAS
 ADANIENSOL
 ADANIENT
 ADANIGREEN
@@ -16,6 +17,7 @@ AMBER
 AMBUJACEM
 ANANDRATHI
 ANGELONE
+APARINDS
 APLAPOLLO
 APOLLOHOSP
 ASHOKLEY
@@ -96,7 +98,6 @@ ICICIGI
 ICICILIFE
 IDEA
 IDFCFIRSTB
-IEX
 INDHOTEL
 INDIANB
 INDIGO
@@ -105,7 +106,6 @@ INDUSTOWER
 INFY
 INOXWIND
 IOC
-IREDA
 IRFC
 ITC
 JINDALSTEL
