@@ -27,6 +27,7 @@ class CandleBuilder:
         self.closed_watermark = {}
         self.last_cum = {}
         self.last_cum_timestamp = {}
+        self.ignore_through = None
 
     def _floor(self, dt):
         epoch = int(dt.timestamp())
@@ -34,6 +35,21 @@ class CandleBuilder:
         return __import__("datetime").datetime.fromtimestamp(
             epoch - epoch % width, tz=dt.tzinfo
         )
+
+    def reset_after_reconnect(self, now):
+        """Discard partial bars and volume baselines after a feed interruption.
+
+        The current interval is intentionally skipped: ticks received after a
+        reconnect cannot reconstruct its missing trades, so emitting that bar
+        would create misleading OHLCV and RVOL values.
+        """
+        if not isinstance(now, datetime) or now.tzinfo is None:
+            raise ValueError("reconnect time must be timezone-aware")
+        self.current.clear()
+        self.seen.clear()
+        self.last_cum.clear()
+        self.last_cum_timestamp.clear()
+        self.ignore_through = self._floor(now)
 
     def add(self, t: Tick):
         # Upstox MarketFullFeed.vtt is the preferred daily cumulative traded
@@ -63,6 +79,8 @@ class CandleBuilder:
 
         start = self._floor(t.timestamp)
         ident = (t.instrument_key, start)
+        if self.ignore_through is not None and start <= self.ignore_through:
+            return []
         watermark = self.closed_watermark.get(t.instrument_key)
         if ident in self.closed or (watermark is not None and start <= watermark):
             return []
