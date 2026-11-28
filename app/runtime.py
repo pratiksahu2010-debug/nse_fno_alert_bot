@@ -414,7 +414,9 @@ class LiveRuntime:
         try:
             expiry = self.option_expiry_cache.get(cache_key)
             if expiry is None:
-                contracts_payload = await self.client.option_contracts(underlying_key)
+                contracts_payload = await asyncio.wait_for(
+                    self.client.option_contracts(underlying_key), timeout=5
+                )
                 contracts = contracts_payload.get("data") if isinstance(contracts_payload, dict) else None
                 if not isinstance(contracts, list):
                     return {"status": "UNAVAILABLE", "reason": "invalid_option_contract_response"}
@@ -432,7 +434,9 @@ class LiveRuntime:
                     return {"status": "UNAVAILABLE", "reason": "no_valid_future_expiry"}
                 expiry = min(expiries).isoformat()
                 self.option_expiry_cache[cache_key] = expiry
-            chain = await self.client.option_chain(underlying_key, expiry)
+            chain = await asyncio.wait_for(
+                self.client.option_chain(underlying_key, expiry), timeout=5
+            )
             result = resolve_nearest_option(
                 chain, sig.direction, sig.entry, expiry,
                 max_spread_pct=getattr(self.settings, "option_max_spread_pct", 2.0),
