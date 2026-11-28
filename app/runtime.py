@@ -36,7 +36,8 @@ class LiveRuntime:
         self.momentum=MomentumExplosionStrategy(settings.ema_fast,settings.ema_slow,settings.atr_period,settings.structure_lookback,settings.relative_volume_threshold,settings.atr_expansion_threshold,settings.momentum_entry_cutoff,settings.momentum_cooldown_minutes,settings.adx_min,settings.momentum_min_score)
         self.signal_suite=SignalSuite(
             settings.ema_fast, settings.ema_slow, settings.adx_min,
-            settings.signal_suite_rvol_min, settings.signal_suite_cooldown_minutes,
+            getattr(settings, "signal_suite_rvol_min", 1.5),
+            getattr(settings, "signal_suite_cooldown_minutes", 30),
             settings.momentum_entry_cutoff, settings.timezone,
         )
         self.option_expiry_cache={}
@@ -88,7 +89,7 @@ class LiveRuntime:
                             raise ValueError('Upstox 5m intraday response is missing data.candles')
                         five=parse_upstox_candles(key,five_data['candles'],5,now=now,timezone_name=self.settings.timezone)
                         one=[]
-                        if self.settings.enable_signal_suite or self.one_hist.get(key):
+                        if getattr(self.settings, "enable_signal_suite", False) or self.one_hist.get(key):
                             one_response=await self.client.intraday_candles(key,'minutes',1)
                             one_data=one_response.get('data') if isinstance(one_response,dict) else None
                             if not isinstance(one_data,dict) or not isinstance(one_data.get('candles'),list):
@@ -392,7 +393,7 @@ class LiveRuntime:
         """Resolve a verified near-ATM option quote; never submit an order."""
         from datetime import date
         from .market_data.options import resolve_nearest_option
-        if not self.settings.enable_option_context:
+        if not getattr(self.settings, "enable_option_context", True):
             return {"status": "UNAVAILABLE", "reason": "option_context_disabled"}
         instrument = next(
             (item for item in self.universe.instruments if item["symbol"] == sig.symbol),
@@ -427,9 +428,9 @@ class LiveRuntime:
             chain = await self.client.option_chain(underlying_key, expiry)
             result = resolve_nearest_option(
                 chain, sig.direction, sig.entry, expiry,
-                max_spread_pct=self.settings.option_max_spread_pct,
-                min_volume=self.settings.option_min_volume,
-                min_open_interest=self.settings.option_min_open_interest,
+                max_spread_pct=getattr(self.settings, "option_max_spread_pct", 2.0),
+                min_volume=getattr(self.settings, "option_min_volume", 1),
+                min_open_interest=getattr(self.settings, "option_min_open_interest", 1),
             )
             return result
         except Exception as exc:
