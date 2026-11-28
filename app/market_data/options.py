@@ -51,6 +51,9 @@ def resolve_nearest_option(chain_payload, direction, spot_price, expiry,
         instrument_key = option.get("instrument_key")
         if not instrument_key:
             continue
+        greeks = option.get("option_greeks")
+        if not isinstance(greeks, dict):
+            greeks = {}
         candidates.append((
             abs(strike - spot), spread_pct, -volume,
             {
@@ -66,8 +69,8 @@ def resolve_nearest_option(chain_payload, direction, spot_price, expiry,
                 "spread_pct": round(spread_pct, 3),
                 "volume": int(volume),
                 "open_interest": int(oi),
-                "delta": (option.get("option_greeks") or {}).get("delta"),
-                "iv": (option.get("option_greeks") or {}).get("iv"),
+                "delta": greeks.get("delta"),
+                "iv": greeks.get("iv"),
                 "underlying_spot": spot,
                 "note": "Option quote context only; underlying risk levels are not option-premium targets.",
             },
