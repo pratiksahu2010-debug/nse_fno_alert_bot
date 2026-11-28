@@ -10,7 +10,7 @@ def chain():
                     "instrument_key": "NSE_FO|CALL100",
                     "trading_symbol": "ABC100CE",
                     "market_data": {
-                        "ltp": 5.0, "bid_price": 4.9, "ask_price": 5.1,
+                        "ltp": 5.0, "bid_price": 4.98, "ask_price": 5.02,
                         "volume": 1000, "oi": 5000,
                     },
                     "option_greeks": {"delta": 0.5, "iv": 20},
@@ -19,7 +19,7 @@ def chain():
                     "instrument_key": "NSE_FO|PUT100",
                     "trading_symbol": "ABC100PE",
                     "market_data": {
-                        "ltp": 4.0, "bid_price": 3.9, "ask_price": 4.1,
+                        "ltp": 4.0, "bid_price": 3.98, "ask_price": 4.02,
                         "volume": 900, "oi": 4500,
                     },
                     "option_greeks": {"delta": -0.5, "iv": 21},
