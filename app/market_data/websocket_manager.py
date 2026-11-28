@@ -15,6 +15,7 @@ class WebsocketManager:
     async def run(self):
         self.running=True; delay=1
         while self.running:
+            connected_at=None
             try:
                 # Backfill before opening the socket: large universes can take time
                 # under the REST rate limit, and an idle authorized socket may expire.
@@ -43,7 +44,7 @@ class WebsocketManager:
             except Exception: log.exception('Upstox V3 stream disconnected')
             finally:
                 self.connected=False
-                if "connected_at" in locals() and time.monotonic()-connected_at >= 30:
+                if connected_at is not None and time.monotonic()-connected_at >= 30:
                     delay=1
             if self.running:
                 await asyncio.sleep(delay+random.random())
