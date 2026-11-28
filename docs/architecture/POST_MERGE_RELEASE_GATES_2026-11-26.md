@@ -99,3 +99,10 @@ Repository code and CI are materially more complete, but the full universe has n
 | Staging DB migration rehearsal | Staging branch migration 0007; 22 rows in each of six related tables; no orphan references | Migration verified; restore rehearsal pending |
 | Render staging deployment + paper soak | No staging service/access/evidence | Blocked |
 | Production release approval | Not requested or granted | Not authorized |
+
+## Latest pre-release hardening (2026-11-28)
+- Startup now fails closed if any of the 220 configured underlyings lacks validated historical 5m candles or a prior-session close. A partial warm-up must not start a nominally healthy runtime.
+- The prior-session close reference is rolled forward from the most recent completed candle of the previous local trading session, preventing multi-day uptime from reusing an old gap reference.
+- Regression tests cover warm-up coverage and daily previous-close rollover.
+- Upstox V3 subscription mode `full`, binary subscription frames, protobuf packet structure, and the 220-key count are consistent with the official V3 docs. This does not replace a real authenticated live-packet/reconnect test.
+- The public NSE reports page search/index available to this audit did not expose a current 27-Nov-2026 contract file; the surfaced page snapshot was stale. Do not mark full contract-file reconciliation complete until the actual dated file is obtained and parsed.
