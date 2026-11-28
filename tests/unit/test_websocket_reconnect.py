@@ -6,6 +6,10 @@ import pytest
 from app.market_data.websocket_manager import WebsocketManager
 
 
+async def noop(_):
+    return None
+
+
 class FakeSocket:
     def __init__(self, events, manager):
         self.events = events
@@ -34,19 +38,14 @@ async def test_reconnect_callback_runs_before_socket_authorization_and_subscript
     async def repair():
         events.append("repair")
     manager = WebsocketManager(
-        client=None,
-        keys=["NSE_EQ|X"],
-        decoder=lambda payload: [],
-        on_tick=lambda tick: None,
-        before_connect=repair,
+        client=None, keys=["NSE_EQ|X"],
+        decoder=lambda _: {"packet_type": "market_info", "ticks": [], "market_status": {}},
+        on_tick=noop, before_connect=repair,
     )
-    manager.running = True
     async def authorize():
+        events.append("authorize")
         return {"data": {"authorized_redirect_uri": "wss://example.invalid"}}
-    async def authorize_with_event():
-        events.append('authorize')
-        return await authorize()
-    manager.client = SimpleNamespace(authorize_market_feed=authorize_with_event)
+    manager.client = SimpleNamespace(authorize_market_feed=authorize)
     socket = FakeSocket(events, manager)
     monkeypatch.setattr(
         "app.market_data.websocket_manager.websockets.connect",
@@ -54,28 +53,73 @@ async def test_reconnect_callback_runs_before_socket_authorization_and_subscript
     )
     await manager.run()
     assert events[:3] == ["repair", "authorize", "subscribe"]
+    assert manager.connected is False
 
 
-def test_new_socket_is_not_fresh_until_it_delivers_a_tick():
-    manager = WebsocketManager(None, ["X"], lambda _: [], lambda _: None)
+def test_initial_snapshot_does_not_count_as_live_market_data():
+    manager = WebsocketManager(None, ["X"], lambda _: None, noop)
     manager.connected = True
-    manager.last_tick_at = 100.0
-    assert manager.feed_fresh(now=110.0) is True
-    # A reconnect resets the tick timestamp before accepting frames.
-    manager.last_tick_at = None
-    assert manager.feed_fresh(now=110.0) is False
+    manager.subscribed_at = 100.0
+    manager.market_status = {"NSE_EQ": "NORMAL_OPEN"}
+    tick = SimpleNamespace(instrument_key="X")
+    asyncio.run(manager._handle_payload({
+        "packet_type": "initial_feed", "ticks": [tick], "market_status": {},
+    }))
+    assert manager.received_initial_packets == 1
+    assert manager.received_ticks == 1
+    assert manager.received_live_ticks == 0
+    assert manager.last_live_tick_at is None
+    assert manager.feed_fresh() is False
 
 
-def test_feed_freshness_expires_after_configured_stale_window():
-    manager = WebsocketManager(None, ["X"], lambda _: [], lambda _: None, stale_seconds=30)
+def test_live_packet_and_tick_make_active_market_feed_fresh():
+    manager = WebsocketManager(None, ["X"], lambda _: None, noop)
     manager.connected = True
-    manager.last_tick_at = 100.0
-    assert manager.feed_fresh(now=129.9) is True
-    assert manager.feed_fresh(now=130.1) is False
+    manager.subscribed_at = 100.0
+    manager.market_status = {"NSE_EQ": "NORMAL_OPEN"}
+    tick = SimpleNamespace(instrument_key="X")
+    asyncio.run(manager._handle_payload({
+        "packet_type": "live_feed", "ticks": [tick], "market_status": {},
+    }))
+    assert manager.received_live_packets == 1
+    assert manager.received_live_ticks == 1
+    assert manager.feed_fresh()
 
 
-def test_disconnected_socket_is_never_fresh_even_after_recent_tick():
-    manager = WebsocketManager(None, ["X"], lambda _: [], lambda _: None)
+def test_market_info_and_initial_snapshot_are_sufficient_when_all_segments_closed():
+    manager = WebsocketManager(None, ["X"], lambda _: None, noop)
+    manager.connected = True
+    manager.subscribed_at = 100.0
+    asyncio.run(manager._handle_payload({
+        "packet_type": "market_info", "ticks": [],
+        "market_status": {"NSE_EQ": "NORMAL_CLOSE", "NSE_FO": "NORMAL_CLOSE"},
+    }))
+    tick = SimpleNamespace(instrument_key="X")
+    asyncio.run(manager._handle_payload({
+        "packet_type": "initial_feed", "ticks": [tick], "market_status": {},
+    }))
+    assert manager.market_closed is True
+    assert manager.feed_fresh() is True
+    assert manager.stale_keys() == []
+
+
+def test_disconnect_invalidates_feed_freshness():
+    manager = WebsocketManager(None, ["X"], lambda _: None, noop)
+    manager.connected = True
+    manager.subscribed_at = 100.0
+    manager.market_status = {"NSE_EQ": "NORMAL_OPEN"}
+    tick = SimpleNamespace(instrument_key="X")
+    asyncio.run(manager._handle_payload({
+        "packet_type": "live_feed", "ticks": [tick], "market_status": {},
+    }))
     manager.connected = False
-    manager.last_tick_at = 100.0
-    assert manager.feed_fresh(now=101.0) is False
+    assert manager.feed_fresh() is False
+
+
+def test_unknown_market_state_does_not_claim_closed_market_readiness():
+    manager = WebsocketManager(None, ["X"], lambda _: None, noop)
+    manager.connected = True
+    manager.subscribed_at = 100.0
+    manager.market_status = {"NSE_EQ": "UNKNOWN_99"}
+    assert manager.market_closed is False
+    assert manager.feed_fresh() is False
