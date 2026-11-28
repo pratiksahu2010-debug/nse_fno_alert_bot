@@ -243,7 +243,7 @@ class LiveRuntime:
                     # prior session close; avoid a separate daily endpoint call per symbol.
                     if parsed:
                         self.day_refs[key]={'previous_close':float(parsed[-1].close)}
-                    if self.settings.enable_signal_suite:
+                    if getattr(self.settings, "enable_signal_suite", False):
                         one_end = today - timedelta(days=1)
                         one_start = one_end - timedelta(days=5)
                         one_response = await self.client.historical_candles(
@@ -282,7 +282,7 @@ class LiveRuntime:
             for inst in self.universe.instruments
             if not self.hist.get(inst['instrument_key'])
             or not self.day_refs.get(inst['instrument_key'], {}).get('previous_close')
-            or (self.settings.enable_signal_suite and len(self.one_hist.get(inst['instrument_key'], [])) < 2)
+            or (getattr(self.settings, "enable_signal_suite", False) and len(self.one_hist.get(inst['instrument_key'], [])) < 2)
         )
     def _remember(self,c,minutes):
         target=self.one_hist if minutes==1 else self.hist
@@ -367,7 +367,7 @@ class LiveRuntime:
         if sig: await self._persist_signal(sig,c)
         orb=self._evaluate_orb(c,symbol,now,df=df)
         if orb: await self._persist_signal(orb,c)
-        if self.settings.enable_signal_suite:
+        if getattr(self.settings, "enable_signal_suite", False):
             one_rows = self.one_hist.get(c.instrument_key, [])
             one_df = pd.DataFrame(
                 [{"open":x.open,"high":x.high,"low":x.low,"close":x.close,"volume":x.volume} for x in one_rows],
