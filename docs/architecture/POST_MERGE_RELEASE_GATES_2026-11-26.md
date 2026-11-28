@@ -94,7 +94,7 @@ Repository code and CI are materially more complete, but the full universe has n
 | 218-symbol source list | NSE files dated 2026-11-23 plus official circulars 76497/77353; regression test | Updated for 25-Nov changes; daily contract-file verification pending |
 | Complete 218-stock + 2-index Upstox mapping | Checked-in JSON is index-only; valid token not available here | Blocked |
 | Strict universe validation/readiness | Requires 218 NSE_EQ + 2 NSE_INDEX rows | Implemented; new PR CI pending |
-| Actual Upstox V3 packet + reconnect validation | Synthetic tests only | Blocked |\n| Dhan failover | Decoder and mapping helpers only; no live client/manager | Not implemented |
+| Actual Upstox V3 packet + reconnect validation | Synthetic tests only; protocol checked against current Upstox V3 schema | Live packet/reconnect capture pending |
 | Staging DB migration rehearsal | Staging branch migration 0007; 22 rows in each of six related tables; no orphan references | Migration verified; restore rehearsal pending |
 | Render staging deployment + paper soak | No staging service/access/evidence | Blocked |
 | Production release approval | Not requested or granted | Not authorized |
