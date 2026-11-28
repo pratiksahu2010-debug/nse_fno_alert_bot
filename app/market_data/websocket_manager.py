@@ -76,8 +76,7 @@ class WebsocketManager:
         if packet_type == "market_info":
             self.received_market_info_packets += 1
             self.last_market_info_at = received_at
-            if market_status:
-                self.market_status = dict(market_status)
+            self.market_status = dict(market_status or {})
             self.cas_market_status = dict(cas_market_status or {})
             self.pre_open_session_status = dict(pre_open_session_status or {})
             if self.received_market_info_packets == 1:
