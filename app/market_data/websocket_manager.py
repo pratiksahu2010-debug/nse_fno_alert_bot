@@ -24,11 +24,12 @@ class WebsocketManager:
                 url=data.get('authorized_redirect_uri') or data.get('authorizedRedirectUri')
                 if not url: raise RuntimeError('Upstox authorize response missing authorized redirect URI')
                 async with websockets.connect(url,ping_interval=20,ping_timeout=20,max_size=8_000_000,open_timeout=20) as ws:
+                    connected_at=time.monotonic()
                     # A reconnect must earn freshness again; never let a tick from
                     # the previous socket make a newly connected but silent socket ready.
                     self.last_packet_at=None; self.last_tick_at=None
+                    await self._subscribe(ws)
                     self.connected=True
-                    await self._subscribe(ws); delay=1
                     async for payload in ws:
                         if isinstance(payload,str):
                             log.warning('Ignoring unexpected text frame from V3 feed'); continue
@@ -40,8 +41,13 @@ class WebsocketManager:
                             await self.on_tick(tick)
             except asyncio.CancelledError: raise
             except Exception: log.exception('Upstox V3 stream disconnected')
-            finally: self.connected=False
-            if self.running: await asyncio.sleep(delay+random.random()); delay=min(delay*2,60)
+            finally:
+                self.connected=False
+                if "connected_at" in locals() and time.monotonic()-connected_at >= 30:
+                    delay=1
+            if self.running:
+                await asyncio.sleep(delay+random.random())
+                delay=min(delay*2,60)
     def stop(self): self.running=False
     def tick_age_seconds(self,now=None):
         if self.last_tick_at is None: return None
