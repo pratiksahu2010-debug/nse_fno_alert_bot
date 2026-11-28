@@ -95,6 +95,13 @@ async def health():
     feed = bool(ws and ws.connected)
     feed_fresh = bool(ws and ws.feed_fresh())
     stale = ws.stale_keys() if ws else []
+    eligible = ws.eligible_keys() if ws and hasattr(ws, "eligible_keys") else []
+    instrument_fresh = bool(
+        ws and (
+            ws.market_closed
+            or (eligible and not stale)
+        )
+    )
     telegram_configured = bool(
         runtime is not None
         and runtime.settings.telegram_bot_token
@@ -109,7 +116,7 @@ async def health():
     )
     ready = bool(
         db and runtime is not None and runtime.running and feed_fresh
-        and telegram_configured and telegram_worker_running
+        and instrument_fresh and telegram_configured and telegram_worker_running
     )
     return {
         "ok": ready,
@@ -134,6 +141,10 @@ async def health():
         "feed_reconnect_count": ws.reconnect_count if ws else 0,
         "feed_received_ticks": ws.received_ticks if ws else 0,
         "stale_instruments": len(stale),
+        "eligible_instruments": len(eligible),
+        "fresh_instruments": max(0, len(eligible) - len(stale)),
+        "instrument_freshness": instrument_fresh,
+        "feed_blocked_market_ticks": ws.blocked_market_ticks if ws else 0,
         "telegram_configured": telegram_configured,
         "telegram_worker_running": telegram_worker_running,
         "universe_version": runtime.universe.version if runtime else None,
