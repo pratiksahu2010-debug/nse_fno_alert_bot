@@ -206,16 +206,6 @@ class LiveRuntime:
                     # prior session close; avoid a separate daily endpoint call per symbol.
                     if parsed:
                         self.day_refs[key]={'previous_close':float(parsed[-1].close)}
-                    # Fetch the true 09:15 regular-session open only while the market is
-                    # open. Outside market hours ORB remains safely disabled until next day.
-                    current=datetime.now(ZoneInfo(self.settings.timezone))
-                    if __import__('datetime').time(9,15) <= current.time() <= __import__('datetime').time(15,30):
-                        intra=await self.client.intraday_candles(key,'minutes',1)
-                        today_rows=intra.get('data',{}).get('candles',[])
-                        for bar in sorted(today_rows,key=lambda x:x[0]):
-                            stamp=datetime.fromisoformat(bar[0]).astimezone(ZoneInfo(self.settings.timezone))
-                            if stamp.date()==today and stamp.time().hour==9 and stamp.time().minute==15:
-                                self.day_refs.setdefault(key,{})['open']=float(bar[1]); break
                 except Exception as exc: log.warning('Warmup failed for %s: %s',key,exc)
         await asyncio.gather(*(load(x) for x in self.universe.instruments))
         log.info('Historical warmup complete: %d/%d instruments have 5m bars',sum(bool(self.hist.get(x['instrument_key'])) for x in self.universe.instruments),len(self.universe.instruments))
