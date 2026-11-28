@@ -25,13 +25,13 @@ class UpstoxClient:
     async def close(self):
         await self.client.aclose()
 
-    async def _get(self, path, params=None, headers=None):
+    async def _get(self, path, params=None):
         for attempt in range(5):
             async with self._rate_lock:
                 wait = self._min_request_interval - (time.monotonic() - self._last_request_at)
                 if wait > 0:
                     await asyncio.sleep(wait)
-                response = await self.client.get(self.BASE + path, params=params, headers=headers)
+                response = await self.client.get(self.BASE + path, params=params)
                 self._last_request_at = time.monotonic()
             if response.status_code == 429 or response.status_code >= 500:
                 if attempt == 4:
@@ -62,7 +62,7 @@ class UpstoxClient:
         return await self._get(f"/v3/historical-candle/intraday/{quote(key, safe='')}/{unit}/{interval}")
 
     async def authorize_market_feed(self):
-        return await self._get("/v3/feed/market-data-feed/authorize", headers={"Accept": "*/*"})
+        return await self._get("/v3/feed/market-data-feed/authorize")
 
     async def option_chain(self, underlying_key, expiry_date):
         return await self._get(
