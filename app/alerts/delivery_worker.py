@@ -29,6 +29,9 @@ def record_delivery_failure(session_factory,row_id,alert_id,attempt,lease_token,
 
 class DeliveryWorker:
     def __init__(self,session_factory,settings): self.Session=session_factory; self.settings=settings; self.worker=str(uuid.uuid4())
+    def _renew_lease(self,row_id,lease_token):
+        with self.Session() as session:
+            return Outbox(session).renew(row_id,lease_token,seconds=60)
     async def run(self):
         if not self.settings.telegram_bot_token or not self.settings.telegram_chat_id:
             log.warning('Telegram credentials absent; persistent outbox will remain pending'); return
@@ -42,7 +45,18 @@ class DeliveryWorker:
                 if not row:
                     await asyncio.sleep(1); continue
                 try:
-                    response=await client.send(body)
+                    # Keep the database lease alive while Telegram is processing.
+                    # This reduces overlapping retries for slow requests; Telegram
+                    # and PostgreSQL still cannot provide a shared atomic commit.
+                    send_task=asyncio.create_task(client.send(body))
+                    while not send_task.done():
+                        done,_=await asyncio.wait({send_task},timeout=20)
+                        if done:
+                            break
+                        renewed=await asyncio.to_thread(self._renew_lease,row_id,lease_token)
+                        if not renewed:
+                            log.warning('Telegram lease renewal lost for alert %s; delivery outcome may need reconciliation',alert_id)
+                    response=await send_task
                     if not record_delivery_success(self.Session,row_id,alert_id,attempt,lease_token,response):
                         log.warning('Telegram accepted alert %s but lease ownership was lost before SENT commit; retry may duplicate delivery',alert_id)
                 except Exception as exc:
