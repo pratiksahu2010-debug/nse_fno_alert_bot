@@ -51,7 +51,7 @@ class TradeRow(Base):
 
 class OutboxRow(Base):
     __tablename__='alert_outbox'
-    id:Mapped[int]=mapped_column(BigInteger,primary_key=True,autoincrement=True)
+    id:Mapped[int]=mapped_column(BigInteger().with_variant(Integer, 'sqlite'),primary_key=True,autoincrement=True)
     alert_id:Mapped[str]=mapped_column(ForeignKey('signals.signal_id',ondelete='CASCADE'),unique=True,index=True)
     body:Mapped[str]=mapped_column(Text); status:Mapped[str]=mapped_column(String(16),default='PENDING',index=True)
     attempts:Mapped[int]=mapped_column(Integer,default=0); lease_owner:Mapped[str|None]=mapped_column(String(120),nullable=True)
@@ -59,7 +59,7 @@ class OutboxRow(Base):
 
 class AlertDeliveryRow(Base):
     __tablename__='alert_deliveries'
-    id:Mapped[int]=mapped_column(BigInteger,primary_key=True,autoincrement=True)
+    id:Mapped[int]=mapped_column(BigInteger().with_variant(Integer, 'sqlite'),primary_key=True,autoincrement=True)
     alert_id:Mapped[str]=mapped_column(ForeignKey('alert_outbox.alert_id',ondelete='CASCADE'),index=True)
     attempt:Mapped[int]=mapped_column(Integer); attempted_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
     status:Mapped[str]=mapped_column(String(16)); response_json:Mapped[str|None]=mapped_column(Text,nullable=True); error:Mapped[str|None]=mapped_column(Text,nullable=True)
@@ -72,7 +72,7 @@ class ModuleStateRow(Base):
 
 class SystemHealthRow(Base):
     __tablename__='system_health'
-    id:Mapped[int]=mapped_column(BigInteger,primary_key=True,autoincrement=True)
+    id:Mapped[int]=mapped_column(BigInteger().with_variant(Integer, 'sqlite'),primary_key=True,autoincrement=True)
     component:Mapped[str]=mapped_column(String(80),index=True); status:Mapped[str]=mapped_column(String(24))
     checked_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc)); details_json:Mapped[str]=mapped_column(Text,default='{}')
 
