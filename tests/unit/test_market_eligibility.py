@@ -1,0 +1,64 @@
+import asyncio
+from types import SimpleNamespace
+
+from app.market_data.websocket_manager import WebsocketManager
+
+
+async def collect(items):
+    items.append("tick")
+
+
+def manager(status, key="NSE_EQ|TEST"):
+    seen = []
+    ws = WebsocketManager(
+        client=None,
+        keys=[key],
+        decoder=lambda payload: payload,
+        on_tick=lambda tick: collect(seen),
+    )
+    ws.connected = True
+    ws.subscribed_at = 1.0
+    ws.market_status = {"NSE_EQ": status}
+    return ws, seen
+
+
+def test_only_normal_open_is_market_active():
+    for status in ("PRE_OPEN_START", "PRE_OPEN_END", "CLOSING_START", "CLOSING_END", "NORMAL_CLOSE", "UNKNOWN_99"):
+        ws, _ = manager(status)
+        assert ws.market_active is False
+        assert ws.instrument_market_open("NSE_EQ|TEST") is False
+
+
+def test_normal_open_segment_is_eligible():
+    ws, _ = manager("NORMAL_OPEN")
+    assert ws.market_active is True
+    assert ws.instrument_market_open("NSE_EQ|TEST") is True
+
+
+def test_mixed_segment_status_blocks_only_non_open_segment():
+    ws, _ = manager("NORMAL_OPEN")
+    ws.market_status["NSE_FO"] = "NORMAL_CLOSE"
+    assert ws.instrument_market_open("NSE_EQ|TEST") is True
+    assert ws.instrument_market_open("NSE_FO|TEST") is False
+
+
+def test_preopen_live_ticks_are_diagnostic_only_and_never_reach_strategy():
+    ws, seen = manager("PRE_OPEN_START")
+    tick = SimpleNamespace(instrument_key="NSE_EQ|TEST")
+    asyncio.run(ws._handle_payload({
+        "packet_type": "live_feed", "ticks": [tick], "market_status": {},
+    }))
+    assert ws.received_live_ticks == 1
+    assert ws.blocked_market_ticks == 1
+    assert seen == []
+
+
+def test_normal_open_live_tick_reaches_strategy_callback():
+    ws, seen = manager("NORMAL_OPEN")
+    tick = SimpleNamespace(instrument_key="NSE_EQ|TEST")
+    asyncio.run(ws._handle_payload({
+        "packet_type": "live_feed", "ticks": [tick], "market_status": {},
+    }))
+    assert ws.received_live_ticks == 1
+    assert ws.blocked_market_ticks == 0
+    assert seen == ["tick"]
