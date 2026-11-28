@@ -98,3 +98,18 @@ def test_packet_decoder_extracts_market_segment_status():
     assert decoded["packet_type"] == "market_info"
     assert decoded["ticks"] == []
     assert decoded["market_status"] == {"NSE_EQ": "NORMAL_CLOSE"}
+
+
+def test_market_info_decodes_cas_and_preopen_status_maps():
+    segment = ld(1, b"NSE_EQ") + varint_field(2, 2)
+    cas_info = ld(1, b"CAS_M_STOP") + varint_field(2, 1790000000000)
+    cas = ld(1, b"NSE_EQ") + ld(2, cas_info)
+    preopen_info = ld(1, b"PRE_OPEN_END") + varint_field(2, 1790000000000)
+    preopen = ld(1, b"NSE_FO") + ld(2, preopen_info)
+    market_info = ld(1, segment) + ld(2, cas) + ld(3, preopen)
+    packet = varint_field(1, 2) + ld(4, market_info)
+
+    decoded = decode_market_data_packet(packet)
+    assert decoded["market_status"] == {"NSE_EQ": "NORMAL_OPEN"}
+    assert decoded["cas_market_status"]["NSE_EQ"]["status"] == "CAS_M_STOP"
+    assert decoded["pre_open_session_status"]["NSE_FO"]["status"] == "PRE_OPEN_END"
