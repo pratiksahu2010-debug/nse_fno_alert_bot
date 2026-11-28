@@ -107,16 +107,38 @@ def _first_level(buf):
     return data
 
 
-def decode_market_data(payload: bytes):
-    """Decode initial/live feed packets; market_info packets produce no ticks."""
+def _market_status(buf):
+    """Decode MarketInfo.segmentStatus using the published V3 enum values."""
+    names = {0: "PRE_OPEN_START", 1: "PRE_OPEN_END", 2: "NORMAL_OPEN", 3: "NORMAL_CLOSE", 4: "CLOSING_START", 5: "CLOSING_END"}
+    statuses = {}
+    for number, wire, value in _fields(buf):
+        if number != 1 or wire != 2:
+            continue
+        key = None
+        status = None
+        for entry_number, entry_wire, entry_value in _fields(value):
+            if entry_number == 1 and entry_wire == 2:
+                key = entry_value.decode("utf-8")
+            elif entry_number == 2 and entry_wire == 0:
+                status = names.get(entry_value, "UNKNOWN_" + str(entry_value))
+        if key is not None and status is not None:
+            statuses[key] = status
+    return statuses
+
+
+def decode_market_data_packet(payload: bytes):
+    """Decode one V3 packet while preserving its protocol type and market status."""
     if not isinstance(payload, (bytes, bytearray)):
         raise TypeError("V3 feed must be protobuf bytes")
 
     packet_type = None
+    market_info = None
     feeds = []
     for number, wire, value in _fields(bytes(payload)):
         if number == 1 and wire == 0:
             packet_type = value
+        elif number == 4 and wire == 2:
+            market_info = _market_status(value)
         elif number == 2 and wire == 2:
             key = None
             feed_value = None
@@ -128,8 +150,10 @@ def decode_market_data(payload: bytes):
             if key is not None and feed_value is not None:
                 feeds.append((key, _feed(feed_value)))
 
-    if packet_type == 2:  # market_info
-        return []
+    packet_names = {0: "initial_feed", 1: "live_feed", 2: "market_info"}
+    packet_name = packet_names.get(packet_type, "unknown")
+    if packet_type == 2:
+        return {"packet_type": packet_name, "ticks": [], "market_status": market_info or {}}
 
     ticks = []
     for key, feed in feeds:
@@ -168,4 +192,9 @@ def decode_market_data(payload: bytes):
                 last_qty=last_qty,
             )
         )
-    return ticks
+    return {"packet_type": packet_name, "ticks": ticks, "market_status": market_info or {}}
+
+
+def decode_market_data(payload: bytes):
+    """Backward-compatible tick-only decoder."""
+    return decode_market_data_packet(payload)["ticks"]
