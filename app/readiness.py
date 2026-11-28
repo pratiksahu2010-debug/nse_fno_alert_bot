@@ -28,13 +28,18 @@ def readiness_snapshot(engine, runtime, initializing=False, startup_error=None):
     tick_age = ws.tick_age_seconds() if ws is not None else None
     stale_instruments = ws.stale_keys() if ws is not None and hasattr(ws, "stale_keys") else None
     subscribed_instruments = len(getattr(ws, "keys", [])) if ws is not None else 0
+    eligible_keys = ws.eligible_keys() if ws is not None and hasattr(ws, "eligible_keys") else None
+    eligible_instruments = len(eligible_keys) if eligible_keys is not None else None
     fresh_instruments = (
-        max(0, subscribed_instruments - len(stale_instruments))
-        if stale_instruments is not None else None
+        max(0, eligible_instruments - len(stale_instruments))
+        if stale_instruments is not None and eligible_instruments is not None else None
     )
-    instrument_freshness = (
-        bool(not stale_instruments) if stale_instruments is not None else None
-    )
+    instrument_freshness = None
+    if stale_instruments is not None and eligible_instruments is not None:
+        instrument_freshness = (
+            True if getattr(ws, "market_closed", False)
+            else bool(eligible_instruments > 0 and not stale_instruments)
+        )
     runtime_running = bool(runtime is not None and runtime.running)
 
     settings = getattr(runtime, "settings", None) if runtime is not None else None
