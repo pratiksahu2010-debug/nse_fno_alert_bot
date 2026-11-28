@@ -91,6 +91,7 @@ class WebsocketManager:
             self.received_ticks += 1
             if packet_type == "initial_feed":
                 self.snapshot_seen[tick.instrument_key] = received_at
+                continue
             else:
                 self.last_seen[tick.instrument_key] = received_at
                 self.last_live_tick_at = received_at
@@ -127,6 +128,8 @@ class WebsocketManager:
                     self.last_live_tick_at = None
                     self.last_tick_at = None
                     self.market_status = {}
+                    self.last_seen.clear()
+                    self.snapshot_seen.clear()
                     log.info("Upstox V3 websocket connected; sending subscriptions: instruments=%d mode=%s", len(self.keys), self.mode)
                     await self._subscribe(ws)
                     self.subscribed_at = time.time()
