@@ -95,7 +95,22 @@ async def health():
     feed = bool(ws and ws.connected)
     feed_fresh = bool(ws and ws.feed_fresh())
     stale = ws.stale_keys() if ws else []
-    ready = bool(db and runtime is not None and runtime.running and feed_fresh)
+    telegram_configured = bool(
+        runtime is not None
+        and runtime.settings.telegram_bot_token
+        and runtime.settings.telegram_chat_id
+    )
+    delivery_task = next(
+        (task for task in runtime.tasks if task.get_name() == "telegram-outbox"),
+        None,
+    ) if runtime is not None else None
+    telegram_worker_running = bool(
+        delivery_task is not None and not delivery_task.done()
+    )
+    ready = bool(
+        db and runtime is not None and runtime.running and feed_fresh
+        and telegram_configured and telegram_worker_running
+    )
     return {
         "ok": ready,
         "database": db,
@@ -107,6 +122,8 @@ async def health():
         "feed_tick_age_seconds": ws.tick_age_seconds() if ws else None,
         "feed_received_ticks": ws.received_ticks if ws else 0,
         "stale_instruments": len(stale),
+        "telegram_configured": telegram_configured,
+        "telegram_worker_running": telegram_worker_running,
         "universe_version": runtime.universe.version if runtime else None,
         "universe_instruments": len(runtime.universe.instruments) if runtime else 0,
         "alert_only": True,
