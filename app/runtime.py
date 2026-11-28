@@ -195,6 +195,7 @@ class LiveRuntime:
             rows=s.scalars(select(SignalRow).where(SignalRow.timestamp>=datetime.combine(today,datetime.min.time(),tzinfo=ZoneInfo(self.settings.timezone)).astimezone(timezone.utc))).all()
             key_by_symbol={x['symbol']:x['instrument_key'] for x in self.universe.instruments}
             latest_momentum = {}
+            latest_suite = {}
             for row in rows:
                 stamp = row.timestamp
                 # SQLite may return naive values for timezone-aware columns;
@@ -208,10 +209,16 @@ class LiveRuntime:
                     prior = latest_momentum.get(row.symbol)
                     if prior is None or stamp > prior:
                         latest_momentum[row.symbol] = stamp
+                if row.module in self.signal_suite.MODULES:
+                    suite_key = (row.module, row.symbol)
+                    prior = latest_suite.get(suite_key)
+                    if prior is None or stamp > prior:
+                        latest_suite[suite_key] = stamp
                 if row.module=='ORB_GAP' and row.symbol in key_by_symbol: self.orb_done.add((key_by_symbol[row.symbol],today))
             # Query order is not guaranteed: restore the newest persisted signal
             # per symbol so cooldown checks never compare against an older row.
             self.momentum.last_signal.update(latest_momentum)
+            self.signal_suite.last_signal.update(latest_suite)
     async def _warmup(self):
         """Warm 5m indicators and prior close before accepting live entries."""
         from datetime import date,timedelta
