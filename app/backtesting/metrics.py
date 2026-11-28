@@ -5,3 +5,13 @@ def summarize(trades):
     pnl=trades.net_pnl.astype(float); wins=pnl[pnl>0]; losses=pnl[pnl<0]; equity=pnl.cumsum(); drawdown=equity-equity.cummax()
     gross=float(trades.gross_pnl.sum()) if 'gross_pnl' in trades else float(pnl.sum())
     return {'total_trades':int(len(trades)),'wins':int(len(wins)),'losses':int(len(losses)),'win_rate':float(len(wins)/len(trades)*100),'gross_pnl':gross,'net_pnl':float(pnl.sum()),'profit_factor':float(wins.sum()/abs(losses.sum())) if len(losses) and losses.sum()!=0 else (float('inf') if len(wins) else 0.0),'average_rr':float((pnl/(trades.entry-trades.sl).abs()).mean()) if 'sl' in trades else 0.0,'max_drawdown':float(drawdown.min()),'average_holding_minutes':float(trades.holding_minutes.mean()) if 'holding_minutes' in trades else 0.0}
+
+
+def summarize_by_module(trades):
+    """Return the existing summary metrics independently for each strategy."""
+    if trades is None or trades.empty:
+        return {}
+    return {
+        str(module): summarize(group.reset_index(drop=True))
+        for module, group in trades.groupby("module", sort=True)
+    }
