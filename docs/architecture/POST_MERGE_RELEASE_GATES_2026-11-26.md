@@ -6,6 +6,7 @@
 - PR #25 added automatic Upstox reconnect candle-gap repair before WebSocket authorization/subscription restoration, plus regression coverage for parsing, validation, merging, failure blocking and callback ordering.
 - PR #25 CI passed 128 tests, Python compile checks and PostgreSQL 16 service initialization.
 - Post-merge main-branch CI run #48 for commit `35abfeab75c42b40bb58588655292572bacbac12` completed successfully. The test job, dependency install, Python compile step and PostgreSQL service lifecycle all passed.
+- Draft PR #37's latest CI run #108 passed all 197 tests and Python compile checks after the reconnect/ORB recovery updates.
 - The repository is still not approved for production release. CI validates deterministic code paths, not external credentials, live market data, or staging infrastructure.
 
 ## Hard safety invariants
@@ -93,7 +94,7 @@ Repository code and CI are materially more complete, but the full universe has n
 | Main-branch CI | Run #48 passed on `35abfeab75c42b40bb58588655292572bacbac12` | Passed |
 | 218-symbol source list | NSE files dated 2026-11-23 plus official circulars 76497/77353; regression test | Updated for 25-Nov changes; daily contract-file verification pending |
 | Complete 218-stock + 2-index Upstox mapping | Checked-in JSON is index-only; valid token not available here | Blocked |
-| Strict universe validation/readiness | Requires 218 NSE_EQ + 2 NSE_INDEX rows | Implemented; new PR CI pending |
+| Strict universe validation/readiness | Requires 218 NSE_EQ + 2 NSE_INDEX rows | Implemented; PR #37 CI run #108 passed |
 | Actual Upstox V3 packet + reconnect validation | Synthetic tests only; protocol checked against current Upstox V3 schema | Live packet/reconnect capture pending |
 | Staging DB migration rehearsal | Staging branch migration 0007; 22 rows in each of six related tables; no orphan references | Migration verified; restore rehearsal pending |
 | Render staging deployment + paper soak | No staging service/access/evidence | Blocked |
