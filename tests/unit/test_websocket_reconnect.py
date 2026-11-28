@@ -57,7 +57,7 @@ async def test_reconnect_callback_runs_before_socket_authorization_and_subscript
 
 
 def test_initial_snapshot_does_not_count_as_live_market_data():
-    manager = WebsocketManager(None, ["X"], lambda _: None, noop)
+    manager = WebsocketManager(None, ["X"], lambda payload: payload, noop)
     manager.connected = True
     manager.subscribed_at = 100.0
     manager.market_status = {"NSE_EQ": "NORMAL_OPEN"}
@@ -73,7 +73,7 @@ def test_initial_snapshot_does_not_count_as_live_market_data():
 
 
 def test_live_packet_and_tick_make_active_market_feed_fresh():
-    manager = WebsocketManager(None, ["X"], lambda _: None, noop)
+    manager = WebsocketManager(None, ["X"], lambda payload: payload, noop)
     manager.connected = True
     manager.subscribed_at = 100.0
     manager.market_status = {"NSE_EQ": "NORMAL_OPEN"}
@@ -87,7 +87,7 @@ def test_live_packet_and_tick_make_active_market_feed_fresh():
 
 
 def test_market_info_and_initial_snapshot_are_sufficient_when_all_segments_closed():
-    manager = WebsocketManager(None, ["X"], lambda _: None, noop)
+    manager = WebsocketManager(None, ["X"], lambda payload: payload, noop)
     manager.connected = True
     manager.subscribed_at = 100.0
     asyncio.run(manager._handle_payload({
@@ -104,7 +104,7 @@ def test_market_info_and_initial_snapshot_are_sufficient_when_all_segments_close
 
 
 def test_disconnect_invalidates_feed_freshness():
-    manager = WebsocketManager(None, ["X"], lambda _: None, noop)
+    manager = WebsocketManager(None, ["X"], lambda payload: payload, noop)
     manager.connected = True
     manager.subscribed_at = 100.0
     manager.market_status = {"NSE_EQ": "NORMAL_OPEN"}
@@ -117,7 +117,7 @@ def test_disconnect_invalidates_feed_freshness():
 
 
 def test_unknown_market_state_does_not_claim_closed_market_readiness():
-    manager = WebsocketManager(None, ["X"], lambda _: None, noop)
+    manager = WebsocketManager(None, ["X"], lambda payload: payload, noop)
     manager.connected = True
     manager.subscribed_at = 100.0
     manager.market_status = {"NSE_EQ": "UNKNOWN_99"}
