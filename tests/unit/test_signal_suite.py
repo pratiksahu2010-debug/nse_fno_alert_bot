@@ -46,8 +46,8 @@ def test_one_minute_confirmation_must_match_direction_and_be_recent():
     suite = SignalSuite()
     end = pd.Timestamp("2026-11-02 10:00:00+05:30").to_pydatetime()
     index = pd.DatetimeIndex([
-        pd.Timestamp("2026-11-02 04:58:00+00:00"),
-        pd.Timestamp("2026-11-02 04:59:00+00:00"),
+        pd.Timestamp("2026-11-02 04:28:00+00:00"),
+        pd.Timestamp("2026-11-02 04:29:00+00:00"),
     ])
     bullish = pd.DataFrame({
         "open": [100.0, 100.0], "high": [101.0, 102.0],
