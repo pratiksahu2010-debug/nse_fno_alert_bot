@@ -140,6 +140,19 @@ class LiveRuntime:
                 'count':len(range_bars),
             }
 
+    def _refresh_previous_close_from_history(self,key,now):
+        """Roll the gap reference forward to the most recent completed prior session."""
+        from zoneinfo import ZoneInfo
+
+        local_day=now.astimezone(ZoneInfo(self.settings.timezone)).date()
+        prior=[
+            candle for candle in self.hist.get(key,[])
+            if candle.end.astimezone(ZoneInfo(self.settings.timezone)).date()<local_day
+        ]
+        if prior:
+            latest=max(prior,key=lambda candle:candle.end)
+            self.day_refs.setdefault(key,{})['previous_close']=float(latest.close)
+
     def _remember_session_open(self,c):
         """Use the actual 09:15 five-minute candle open, never an arbitrary tick."""
         from datetime import time
@@ -304,6 +317,7 @@ class LiveRuntime:
             return
         self._remember(c,5)
         self._remember_session_open(c)
+        self._refresh_previous_close_from_history(c.instrument_key,c.end)
         rows=self.hist[c.instrument_key]
         await self._manage_trades(c, rows)
         # Momentum enforces its own indicator warmup; ORB must still evaluate
