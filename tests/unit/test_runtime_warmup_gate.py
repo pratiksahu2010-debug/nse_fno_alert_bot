@@ -49,3 +49,30 @@ def test_warmup_missing_keys_is_empty_when_all_symbols_have_context():
     )
 
     assert runtime._warmup_missing_keys() == []
+
+from datetime import datetime, timedelta, timezone
+
+
+def test_previous_close_rolls_forward_from_latest_prior_session():
+    runtime = LiveRuntime.__new__(LiveRuntime)
+    runtime.settings = SimpleNamespace(timezone="Asia/Kolkata")
+    key = "NSE_EQ|AAA"
+    previous_day = datetime(2026, 11, 27, 9, 15, tzinfo=timezone.utc)
+    current_day = datetime(2026, 11, 28, 9, 15, tzinfo=timezone.utc)
+    older = SimpleNamespace(
+        end=previous_day + timedelta(minutes=5), close=100.0
+    )
+    latest_prior = SimpleNamespace(
+        end=previous_day + timedelta(hours=6), close=123.45
+    )
+    current = SimpleNamespace(
+        end=current_day + timedelta(minutes=5), close=125.0
+    )
+    runtime.hist = {key: [older, latest_prior, current]}
+    runtime.day_refs = {key: {"previous_close": 99.0}}
+
+    runtime._refresh_previous_close_from_history(
+        key, datetime(2026, 11, 28, 4, 0, tzinfo=timezone.utc)
+    )
+
+    assert runtime.day_refs[key]["previous_close"] == 123.45
