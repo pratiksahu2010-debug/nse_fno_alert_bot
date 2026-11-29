@@ -122,3 +122,17 @@ def test_backtest_csv_loader_preserves_explicit_timestamp_timezone(tmp_path):
     }]).to_csv(source, index=False)
     loaded = load_ohlcv(source)
     assert loaded.index[0] == pd.Timestamp("2026-11-02 03:45:00+00:00")
+
+
+
+def test_backtest_csv_loader_rejects_invalid_ohlc_bounds(tmp_path):
+    import pytest
+    from scripts.run_backtest import load_ohlcv
+
+    source = tmp_path / "bad-bars.csv"
+    pd.DataFrame([{
+        "timestamp": "2026-11-02 09:15:00",
+        "open": 100, "high": 99, "low": 98, "close": 100.5, "volume": 1000,
+    }]).to_csv(source, index=False)
+    with pytest.raises(SystemExit, match="invalid OHLC candle bounds"):
+        load_ohlcv(source)
