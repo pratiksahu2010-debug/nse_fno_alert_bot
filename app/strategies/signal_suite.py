@@ -131,11 +131,20 @@ class SignalSuite:
             previous = self.last_signal.get(key)
             if previous is not None and candle_end - previous < self.cooldown:
                 return
+            # The common risk engine requires explicit structural swing fields.
+            # Use the recent completed four-bar structure so the new suite's
+            # candidates can produce validated underlying stops in live and replay.
+            swing_window = df.iloc[-4:]
+            structure_low = self._finite(swing_window.low.min())
+            structure_high = self._finite(swing_window.high.max())
+            if structure_low is None or structure_high is None:
+                return
             metadata = {
                 "atr": current_atr, "adx": current_adx, "rsi": current_rsi,
                 "ema_fast": fast, "ema_slow": slow, "vwap": current_vwap,
                 "rvol": current_rvol, "macd_histogram": macd,
                 "support": support, "resistance": resistance,
+                "structure_low": structure_low, "structure_high": structure_high,
                 "confirmation_timeframe": "1m",
                 "primary_timeframe": "5m",
             }
