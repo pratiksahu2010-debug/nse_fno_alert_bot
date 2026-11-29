@@ -30,6 +30,7 @@ def readiness_snapshot(engine, runtime, initializing=False, startup_error=None):
     subscribed_instruments = len(getattr(ws, "keys", [])) if ws is not None else 0
     eligible_keys = ws.eligible_keys() if ws is not None and hasattr(ws, "eligible_keys") else None
     eligible_instruments = len(eligible_keys) if eligible_keys is not None else None
+    unclassified_instruments = ws.unclassified_keys() if ws is not None and hasattr(ws, "unclassified_keys") else []
     fresh_instruments = (
         max(0, eligible_instruments - len(stale_instruments))
         if stale_instruments is not None and eligible_instruments is not None else None
@@ -37,8 +38,10 @@ def readiness_snapshot(engine, runtime, initializing=False, startup_error=None):
     instrument_freshness = None
     if stale_instruments is not None and eligible_instruments is not None:
         instrument_freshness = (
-            True if getattr(ws, "market_closed", False)
-            else bool(eligible_instruments > 0 and not stale_instruments)
+            bool(not unclassified_instruments) and (
+                bool(getattr(ws, "market_closed", False))
+                or bool(eligible_instruments > 0 and not stale_instruments)
+            )
         )
     runtime_running = bool(runtime is not None and runtime.running)
 
@@ -102,6 +105,8 @@ def readiness_snapshot(engine, runtime, initializing=False, startup_error=None):
         "feed_fresh_instruments": fresh_instruments,
         "feed_stale_instruments": len(stale_instruments) if stale_instruments is not None else None,
         "feed_stale_instrument_keys": stale_instruments,
+        "feed_unclassified_instruments": len(unclassified_instruments),
+        "feed_unclassified_instrument_keys": unclassified_instruments,
         "signal_suite_enabled": getattr(settings, "enable_signal_suite", False),
         "telegram_configured": telegram_configured,
         "telegram_worker_running": telegram_worker_running,
