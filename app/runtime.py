@@ -283,7 +283,6 @@ class LiveRuntime:
         self.warmup_blocked_keys = {
             inst['instrument_key'] for inst in self.universe.instruments
             if not self.hist.get(inst['instrument_key'])
-            or not self.day_refs.get(inst['instrument_key'], {}).get('previous_close')
         }
         self.suite_warmup_blocked_keys = {
             inst['instrument_key'] for inst in self.universe.instruments
