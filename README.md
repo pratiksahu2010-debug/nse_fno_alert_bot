@@ -83,7 +83,7 @@ Legacy 5-minute modules:
 Seven-module suite (requires both timeframes):
 - python scripts/run_backtest.py --input path/to/5m.csv --input-1m path/to/1m.csv --symbol RELIANCE --module SIGNAL_SUITE --out reports/
 
-CSV files must contain timestamp,open,high,low,close,volume. Naive timestamps are interpreted in Asia/Kolkata by default; timezone-aware timestamps are converted to UTC. The loader rejects duplicate timestamps, non-finite values, negative volume and invalid OHLC bounds. Reports include trade-level results, overall metrics, per-module metrics, symbol summaries and monthly summaries. The simulator does not carry intraday positions across NSE sessions and uses conservative same-bar stop/target handling.
+CSV files must contain timestamp,open,high,low,close,volume. Naive timestamps are interpreted in Asia/Kolkata by default; timezone-aware timestamps are converted to UTC. The loader rejects duplicate timestamps, non-finite values, negative volume and invalid OHLC bounds. Reports include trade-level results, overall metrics, per-module metrics, symbol summaries and monthly summaries. The simulator does not carry intraday positions across NSE sessions and uses conservative same-bar stop/target handling. Signal Suite replay treats its seven modules as one combined underlying portfolio and permits at most one open position per symbol; completed 1-minute candle boundaries are precomputed for efficient, leakage-safe confirmation.
 
 The historical V3 API limits 1-minute interval retrieval to bounded windows; collect and archive data in chunks. The included backtester simulates the underlying price, not historical option premiums. Never use the same data for parameter selection and final out-of-sample reporting.
 
