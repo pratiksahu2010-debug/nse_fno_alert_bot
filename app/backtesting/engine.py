@@ -22,6 +22,18 @@ class BacktestEngine:
         state=TradeState(entry=sig.entry,stop=sl,direction=sig.direction)
         exit_price=None; reason='OPEN'; exit_ts=None; tp1_hit=False
         future=df.iloc[i+1:]
+        # These are intraday signal strategies: never carry a simulated position
+        # into the next NSE session. Convert aware timestamps to IST; naive
+        # research indexes are treated as already-local exchange time.
+        if isinstance(future.index, pd.DatetimeIndex) and len(future):
+            from zoneinfo import ZoneInfo
+            if future.index.tz is None:
+                future_dates = future.index.date
+                signal_day = sig.timestamp.date()
+            else:
+                future_dates = future.index.tz_convert("Asia/Kolkata").date
+                signal_day = sig.timestamp.astimezone(ZoneInfo("Asia/Kolkata")).date()
+            future = future.loc[future_dates == signal_day]
         for j,(ts,bar) in enumerate(future.iterrows()):
             prior=future.iloc[max(0,j-3):j]
             swing=None
