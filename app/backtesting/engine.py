@@ -94,27 +94,42 @@ class BacktestEngine:
 
 
     def run_signal_suite(self, five_minute_df, one_minute_df, symbol):
-        """Replay the seven setups without exposing future 1m bars to each decision."""
+        """Replay a combined single-position portfolio without future 1m leakage."""
         if five_minute_df is None or one_minute_df is None or five_minute_df.empty or one_minute_df.empty:
             return pd.DataFrame()
         history = five_minute_df.sort_index().copy()
         minute_history = one_minute_df.sort_index().copy()
-        # Every replay starts from a clean strategy state so repeated runs are
-        # deterministic and cannot inherit cooldowns from a previous dataset.
+        if not isinstance(history.index, pd.DatetimeIndex) or not isinstance(minute_history.index, pd.DatetimeIndex):
+            raise ValueError("Signal Suite replay requires DatetimeIndex inputs")
+        if history.index.has_duplicates or minute_history.index.has_duplicates:
+            raise ValueError("Signal Suite replay does not accept duplicate candle timestamps")
+        if not history.index.is_monotonic_increasing or not minute_history.index.is_monotonic_increasing:
+            raise ValueError("Signal Suite replay requires chronological candle timestamps")
+        if history.index.tz != minute_history.index.tz:
+            raise ValueError("5m and 1m replay indexes must use the same timezone")
         if hasattr(self.signal_suite, "last_signal"):
             self.signal_suite.last_signal.clear()
+
+        # Precompute 1m close times once; each decision uses only completed bars.
+        minute_ends = minute_history.index + pd.Timedelta(minutes=1)
         rows = []
+        last_exit_index = -1
         for i in range(29, len(history)):
-            candle_start = history.index[i]
-            candle_end = candle_start + timedelta(minutes=5)
-            minute_ends = minute_history.index + timedelta(minutes=1)
-            minute_prefix = minute_history.loc[minute_ends <= candle_end]
-            candidates = self.signal_suite.evaluate(
-                symbol, history.iloc[:i + 1], minute_prefix
-            )
+            if i <= last_exit_index:
+                continue
+            candle_end = history.index[i] + timedelta(minutes=5)
+            prefix_end = int(minute_ends.searchsorted(candle_end, side="right"))
+            minute_prefix = minute_history.iloc[:prefix_end]
+            candidates = self.signal_suite.evaluate(symbol, history.iloc[:i + 1], minute_prefix)
+            # These seven modules share one underlying portfolio: one open trade
+            # per symbol, even when several modules trigger on the same candle.
             for signal in candidates:
                 trade = self._simulate(history, i, signal, symbol)
-                if trade:
-                    rows.append(trade)
-                    self.signal_suite.mark_persisted(signal)
+                if not trade:
+                    continue
+                rows.append(trade)
+                self.signal_suite.mark_persisted(signal)
+                if trade["exit_timestamp"] is not None:
+                    last_exit_index = int(history.index.get_indexer([trade["exit_timestamp"]])[0])
+                break
         return pd.DataFrame(rows)
