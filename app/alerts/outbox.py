@@ -46,6 +46,7 @@ class Outbox:
                 OutboxRow.lease_until >= now,
             )
             .values(lease_until=now + timedelta(seconds=seconds))
+            .execution_options(synchronize_session=False)
         )
         self.s.commit()
         return result.rowcount == 1
@@ -63,6 +64,7 @@ class Outbox:
                 OutboxRow.lease_until >= now,
             )
             .values(status="SENT", lease_until=None)
+            .execution_options(synchronize_session=False)
         )
         if result.rowcount != 1:
             self.s.rollback()
@@ -90,6 +92,7 @@ class Outbox:
                 last_error=str(error)[:1000],
                 lease_until=None,
             )
+            .execution_options(synchronize_session=False)
         )
         if result.rowcount != 1:
             self.s.rollback()
