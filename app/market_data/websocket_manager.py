@@ -168,7 +168,12 @@ class WebsocketManager:
 
     @property
     def market_closed(self):
-        return bool(self.market_status and all(status == "NORMAL_CLOSE" for status in self.market_status.values()))
+        # Upstox reports CLOSING_END after the closing phase, including on
+        # weekends/holidays. It is non-trading just like NORMAL_CLOSE.
+        non_trading = {"NORMAL_CLOSE", "CLOSING_END"}
+        return bool(self.market_status and all(
+            status in non_trading for status in self.market_status.values()
+        ))
 
     @property
     def market_active(self):
