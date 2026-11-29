@@ -80,3 +80,20 @@ def test_intraday_backtest_closes_at_session_end_without_overnight_lookahead():
     assert trade["reason"] == "EOD"
     assert trade["exit_timestamp"].date() == index[2].date()
     assert trade["exit"] == 101.3
+
+
+
+def test_backtest_export_writes_per_module_summary(tmp_path):
+    from app.backtesting.csv_export import export_reports
+
+    trades = pd.DataFrame([
+        {"module": "BIG_MOMENTUM", "symbol": "ABC", "net_pnl": 10.0, "gross_pnl": 12.0,
+         "entry": 100.0, "entry_exec": 100.0, "sl": 95.0, "timestamp": "2026-11-02T04:00:00Z",
+         "holding_minutes": 5},
+        {"module": "VOLUME_BREAKOUT", "symbol": "ABC", "net_pnl": -5.0, "gross_pnl": -3.0,
+         "entry": 100.0, "entry_exec": 100.0, "sl": 95.0, "timestamp": "2026-11-02T04:05:00Z",
+         "holding_minutes": 5},
+    ])
+    export_reports(trades, tmp_path)
+    report = pd.read_csv(tmp_path / "module_summary.csv")
+    assert set(report.module) == {"BIG_MOMENTUM", "VOLUME_BREAKOUT"}
