@@ -86,19 +86,17 @@ def test_live_packet_and_tick_make_active_market_feed_fresh():
     assert manager.feed_fresh()
 
 
-def test_market_info_and_initial_snapshot_are_sufficient_when_all_segments_closed():
-    manager = WebsocketManager(None, ["X"], lambda payload: payload, noop)
+def test_market_info_alone_is_sufficient_when_all_segments_are_closed():
+    manager = WebsocketManager(None, ["NSE_EQ|X"], lambda payload: payload, noop)
     manager.connected = True
     manager.subscribed_at = 100.0
     asyncio.run(manager._handle_payload({
         "packet_type": "market_info", "ticks": [],
-        "market_status": {"NSE_EQ": "NORMAL_CLOSE", "NSE_FO": "NORMAL_CLOSE"},
-    }))
-    tick = SimpleNamespace(instrument_key="X")
-    asyncio.run(manager._handle_payload({
-        "packet_type": "initial_feed", "ticks": [tick], "market_status": {},
+        "market_status": {"NSE_EQ": "CLOSING_END", "NSE_FO": "NORMAL_CLOSE"},
     }))
     assert manager.market_closed is True
+    assert manager.last_initial_snapshot_at is None
+    assert manager.last_live_packet_at is None
     assert manager.feed_fresh() is True
     assert manager.stale_keys() == []
 
