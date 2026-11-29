@@ -1,4 +1,5 @@
 import argparse
+import numpy as np
 import pandas as pd
 
 from app.backtesting.engine import BacktestEngine
@@ -18,6 +19,18 @@ def load_ohlcv(path, timezone_name='Asia/Kolkata'):
         timestamps = timestamps.dt.tz_localize(timezone_name, ambiguous="raise", nonexistent="raise")
     timestamps = timestamps.dt.tz_convert("UTC")
     frame["timestamp"] = timestamps
+    for column in ("open", "high", "low", "close", "volume"):
+        frame[column] = pd.to_numeric(frame[column], errors="coerce")
+    numeric = frame[["open", "high", "low", "close", "volume"]].to_numpy(dtype=float)
+    if not np.isfinite(numeric).all():
+        raise SystemExit(f"{path}: OHLCV values must all be finite numbers")
+    if (frame[["open", "high", "low", "close"]] <= 0).any().any() or (frame["volume"] < 0).any():
+        raise SystemExit(f"{path}: prices must be positive and volume cannot be negative")
+    if (
+        (frame["high"] < frame[["open", "close", "low"]].max(axis=1)).any()
+        or (frame["low"] > frame[["open", "close", "high"]].min(axis=1)).any()
+    ):
+        raise SystemExit(f"{path}: invalid OHLC candle bounds")
     frame = frame.set_index("timestamp").sort_index()
     if frame.index.has_duplicates:
         raise SystemExit(f"{path}: duplicate timestamps are not allowed")
