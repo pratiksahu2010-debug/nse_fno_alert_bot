@@ -34,7 +34,7 @@ class LiveRuntime:
         self.one=CandleBuilder(1); self.five=CandleBuilder(5); self.one_hist={}; self.hist={}; self.day_refs={}; self.open_ranges={}; self.orb_done=set()
         self._repair_lock=asyncio.Lock(); self.repair_blocked_keys=set()
         self.warmup_blocked_keys=set(); self.suite_warmup_blocked_keys=set()
-        self.option_tasks=set()
+        self.option_tasks=set(); self.option_enrichment_semaphore=asyncio.Semaphore(2)
         self.orb=ORBGapStrategy(settings.orb_range_minutes,settings.orb_entry_cutoff,settings.gap_min_pct)
         self.momentum=MomentumExplosionStrategy(settings.ema_fast,settings.ema_slow,settings.atr_period,settings.structure_lookback,settings.relative_volume_threshold,settings.atr_expansion_threshold,settings.momentum_entry_cutoff,settings.momentum_cooldown_minutes,settings.adx_min,settings.momentum_min_score)
         self.signal_suite=SignalSuite(
@@ -479,7 +479,8 @@ class LiveRuntime:
     async def _enrich_pending_option_context(self, sig, levels):
         """Best-effort quote enrichment; update only alerts not yet leased by Telegram."""
         try:
-            option_context = await self._resolve_option_context(sig)
+            async with self.option_enrichment_semaphore:
+                option_context = await self._resolve_option_context(sig)
             body = format_signal(sig, levels, options=option_context)
 
             def update_pending():
