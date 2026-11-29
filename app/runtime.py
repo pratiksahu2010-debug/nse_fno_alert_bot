@@ -20,7 +20,8 @@ from .risk.stop_loss import structural_stop
 from .risk.targets import calculate_levels
 from .alerts.formatter import format_signal
 from .database.repositories import SignalRepository
-from .database.models import TradeRow,SignalRow,SignalEventRow
+from .database.models import TradeRow,SignalRow,SignalEventRow,OutboxRow
+from sqlalchemy import update
 from .signals.models import Signal
 
 from .alerts.delivery_worker import DeliveryWorker
@@ -32,6 +33,8 @@ class LiveRuntime:
         self.universe=Universe(universe_path or settings.universe_path); self.universe.validate(); self.client=None; self.ws=None; self.tasks=[]; self.running=False
         self.one=CandleBuilder(1); self.five=CandleBuilder(5); self.one_hist={}; self.hist={}; self.day_refs={}; self.open_ranges={}; self.orb_done=set()
         self._repair_lock=asyncio.Lock(); self.repair_blocked_keys=set()
+        self.warmup_blocked_keys=set(); self.suite_warmup_blocked_keys=set()
+        self.option_tasks=set()
         self.orb=ORBGapStrategy(settings.orb_range_minutes,settings.orb_entry_cutoff,settings.gap_min_pct)
         self.momentum=MomentumExplosionStrategy(settings.ema_fast,settings.ema_slow,settings.atr_period,settings.structure_lookback,settings.relative_volume_threshold,settings.atr_expansion_threshold,settings.momentum_entry_cutoff,settings.momentum_cooldown_minutes,settings.adx_min,settings.momentum_min_score)
         self.signal_suite=SignalSuite(
@@ -58,7 +61,10 @@ class LiveRuntime:
         self.running=False
         if self.ws:self.ws.stop()
         for t in self.tasks:t.cancel()
+        for t in list(self.option_tasks): t.cancel()
         if self.tasks: await asyncio.gather(*self.tasks,return_exceptions=True)
+        if self.option_tasks: await asyncio.gather(*list(self.option_tasks),return_exceptions=True)
+        self.option_tasks.clear()
         await self.shadow_actors.stop()
         shadow_summary=self.shadow_actors.snapshot(); shadow_summary.pop('actors',None)
         log.info('Shadow actor summary: %s',shadow_summary)
@@ -102,6 +108,11 @@ class LiveRuntime:
                     if one or self.one_hist.get(key):
                         self.one_hist[key]=merge_candle_history(self.one_hist.get(key,[]),one)
                     self.repair_blocked_keys.discard(key)
+                    self._refresh_previous_close_from_history(key, now)
+                    if self.hist.get(key) and self.day_refs.get(key, {}).get('previous_close'):
+                        self.warmup_blocked_keys.discard(key)
+                    if len(self.one_hist.get(key, [])) >= 2:
+                        self.suite_warmup_blocked_keys.discard(key)
                     repaired+=1
                 except asyncio.CancelledError:
                     raise
@@ -269,13 +280,20 @@ class LiveRuntime:
             'Historical warmup complete: %d/%d instruments have usable 5m history and prior close',
             ready_count, len(self.universe.instruments),
         )
-        if missing:
-            preview = ', '.join(missing[:12])
-            suffix = '...' if len(missing) > 12 else ''
-            raise RuntimeError(
-                f'Upstox historical warmup incomplete: {len(missing)}/'
-                f'{len(self.universe.instruments)} instruments lack usable candles or prior close '
-                f'[{preview}{suffix}]. Live signal runtime will not start.'
+        self.warmup_blocked_keys = {
+            inst['instrument_key'] for inst in self.universe.instruments
+            if not self.hist.get(inst['instrument_key'])
+            or not self.day_refs.get(inst['instrument_key'], {}).get('previous_close')
+        }
+        self.suite_warmup_blocked_keys = {
+            inst['instrument_key'] for inst in self.universe.instruments
+            if getattr(self.settings, 'enable_signal_suite', False)
+            and len(self.one_hist.get(inst['instrument_key'], [])) < 2
+        }
+        if self.warmup_blocked_keys or self.suite_warmup_blocked_keys:
+            log.warning(
+                'Warmup degraded: legacy_blocked=%d suite_blocked=%d; other instruments remain active',
+                len(self.warmup_blocked_keys), len(self.suite_warmup_blocked_keys),
             )
 
     def _warmup_missing_keys(self):
@@ -363,6 +381,8 @@ class LiveRuntime:
         self._refresh_previous_close_from_history(c.instrument_key,c.end)
         rows=self.hist[c.instrument_key]
         await self._manage_trades(c, rows)
+        if c.instrument_key in self.warmup_blocked_keys:
+            return
         # Momentum enforces its own indicator warmup; ORB must still evaluate
         # from the first completed session candles even when historical warmup
         # for this instrument was unavailable.
@@ -374,7 +394,8 @@ class LiveRuntime:
         if sig: await self._persist_signal(sig,c)
         orb=self._evaluate_orb(c,symbol,now,df=df)
         if orb: await self._persist_signal(orb,c)
-        if getattr(self.settings, "enable_signal_suite", False):
+        if (getattr(self.settings, "enable_signal_suite", False)
+                and c.instrument_key not in self.suite_warmup_blocked_keys):
             one_rows = self.one_hist.get(c.instrument_key, [])
             one_df = pd.DataFrame(
                 [{"open":x.open,"high":x.high,"low":x.low,"close":x.close,"volume":x.volume} for x in one_rows],
@@ -455,6 +476,38 @@ class LiveRuntime:
             log.warning("Option context unavailable for %s: %s", sig.symbol, exc)
             return {"status": "UNAVAILABLE", "reason": "upstox_option_lookup_failed"}
 
+    async def _enrich_pending_option_context(self, sig, levels):
+        """Best-effort quote enrichment; update only alerts not yet leased by Telegram."""
+        try:
+            option_context = await self._resolve_option_context(sig)
+            body = format_signal(sig, levels, options=option_context)
+
+            def update_pending():
+                with self.Session() as session:
+                    result = session.execute(
+                        update(OutboxRow)
+                        .where(
+                            OutboxRow.alert_id == sig.signal_id,
+                            OutboxRow.status == "PENDING",
+                        )
+                        .values(body=body)
+                        .execution_options(synchronize_session=False)
+                    )
+                    session.commit()
+                    return result.rowcount == 1
+
+            updated = await asyncio.to_thread(update_pending)
+            if not updated:
+                log.info(
+                    "Option context resolved for %s after its alert was leased or sent; "
+                    "keeping the already-queued alert unchanged",
+                    sig.signal_id,
+                )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("Asynchronous option enrichment failed for %s", sig.signal_id)
+
     async def _persist_signal(self,sig,candle):
         atr=float(sig.metadata.get('atr') or max(candle.high-candle.low,0))
         sl=structural_stop(sig,atr,self.settings.sl_atr_buffer)
@@ -465,7 +518,11 @@ class LiveRuntime:
         if sig.signal_id in self.coordinator.ids:
             return False
         self.coordinator.classify(sig)
-        option_context = await self._resolve_option_context(sig)
+        # Option-chain REST calls are enrichment only; never block feed processing.
+        option_context = {
+            "status": "UNAVAILABLE",
+            "reason": "asynchronous_lookup_pending" if getattr(self.settings, "enable_option_context", False) else "option_context_disabled",
+        }
         body=format_signal(sig,levels,options=option_context)
         with self.Session() as s:
             repo=SignalRepository(s)
@@ -476,6 +533,10 @@ class LiveRuntime:
         if not saved:
             return False
         self.coordinator.accept(sig)
+        if getattr(self.settings, "enable_option_context", False):
+            task = asyncio.create_task(self._enrich_pending_option_context(sig, levels))
+            self.option_tasks.add(task)
+            task.add_done_callback(self.option_tasks.discard)
         if sig.module == 'MOMENTUM_EXPLOSION':
             self.momentum.last_signal[sig.symbol] = sig.timestamp
         if sig.module == 'ORB_GAP':
