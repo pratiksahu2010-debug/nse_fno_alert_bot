@@ -136,3 +136,58 @@ def test_backtest_csv_loader_rejects_invalid_ohlc_bounds(tmp_path):
     }]).to_csv(source, index=False)
     with pytest.raises(SystemExit, match="invalid OHLC candle bounds"):
         load_ohlcv(source)
+
+
+
+class CompetingSuite:
+    def __init__(self):
+        self.persisted = []
+
+    def evaluate(self, symbol, five, one):
+        if len(five) != 30:
+            return []
+        from app.signals.models import Signal
+        stamp = five.index[-1].to_pydatetime() + pd.Timedelta(minutes=5)
+        metadata = {"atr": 1.0, "structure_low": 98.0, "structure_high": 102.0}
+        return [
+            Signal.create(symbol, "BIG_MOMENTUM", "CALL", "BULLISH", stamp, 100.0, metadata),
+            Signal.create(symbol, "VOLUME_BREAKOUT", "CALL", "BREAKOUT", stamp, 100.0, metadata),
+        ]
+
+    def mark_persisted(self, signal):
+        self.persisted.append(signal.module)
+
+
+def test_signal_suite_combined_replay_never_opens_overlapping_same_symbol_trades():
+    five_index = pd.date_range("2026-11-02 03:45:00+00:00", periods=35, freq="5min")
+    one_index = pd.date_range("2026-11-02 03:45:00+00:00", periods=175, freq="1min")
+    five = pd.DataFrame({
+        "open": 100.0, "high": 101.0, "low": 99.0,
+        "close": 100.5, "volume": 1000.0,
+    }, index=five_index)
+    one = pd.DataFrame({
+        "open": 100.0, "high": 100.5, "low": 99.5,
+        "close": 100.2, "volume": 100.0,
+    }, index=one_index)
+    suite = CompetingSuite()
+    result = BacktestEngine(signal_suite=suite).run_signal_suite(five, one, "ABC")
+    assert len(result) == 1
+    assert result.iloc[0].module == "BIG_MOMENTUM"
+    assert suite.persisted == ["BIG_MOMENTUM"]
+
+
+def test_signal_suite_replay_rejects_duplicate_timestamps():
+    import pytest
+    index = pd.date_range("2026-11-02 03:45:00+00:00", periods=35, freq="5min")
+    five = pd.DataFrame({
+        "open": 100.0, "high": 101.0, "low": 99.0,
+        "close": 100.5, "volume": 1000.0,
+    }, index=index)
+    five = pd.concat([five, five.iloc[[-1]]])
+    one_index = pd.date_range("2026-11-02 03:45:00+00:00", periods=175, freq="1min")
+    one = pd.DataFrame({
+        "open": 100.0, "high": 100.5, "low": 99.5,
+        "close": 100.2, "volume": 100.0,
+    }, index=one_index)
+    with pytest.raises(ValueError, match="duplicate candle timestamps"):
+        BacktestEngine().run_signal_suite(five, one, "ABC")
