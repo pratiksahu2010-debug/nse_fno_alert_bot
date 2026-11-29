@@ -22,7 +22,8 @@ def export_reports(trades, outdir):
             ["count", "sum", "mean"]
         ).reset_index().to_csv(path / "symbol_summary.csv", index=False)
         monthly = trades.copy()
-        monthly["month"] = pd.to_datetime(monthly.timestamp).dt.to_period("M").astype(str)
+        local_timestamps = pd.to_datetime(monthly.timestamp, utc=True).dt.tz_convert("Asia/Kolkata").dt.tz_localize(None)
+        monthly["month"] = local_timestamps.dt.to_period("M").astype(str)
         monthly.groupby("month").net_pnl.agg(
             ["count", "sum"]
         ).reset_index().to_csv(path / "monthly_summary.csv", index=False)
