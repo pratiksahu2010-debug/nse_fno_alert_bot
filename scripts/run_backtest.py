@@ -5,13 +5,19 @@ from app.backtesting.engine import BacktestEngine
 from app.backtesting.csv_export import export_reports
 
 
-def load_ohlcv(path):
+def load_ohlcv(path, timezone_name='Asia/Kolkata'):
     frame = pd.read_csv(path)
     required = {"timestamp", "open", "high", "low", "close", "volume"}
     missing = required - set(frame.columns)
     if missing:
         raise SystemExit(f"{path}: missing columns: {sorted(missing)}")
-    frame["timestamp"] = pd.to_datetime(frame["timestamp"], utc=True, errors="raise")
+    timestamps = pd.to_datetime(frame["timestamp"], errors="raise")
+    if timestamps.dt.tz is None:
+        # NSE CSV exports commonly contain naive local timestamps; interpret
+        # those as IST rather than silently shifting them as if they were UTC.
+        timestamps = timestamps.dt.tz_localize(timezone_name, ambiguous="raise", nonexistent="raise")
+    timestamps = timestamps.dt.tz_convert("UTC")
+    frame["timestamp"] = timestamps
     frame = frame.set_index("timestamp").sort_index()
     if frame.index.has_duplicates:
         raise SystemExit(f"{path}: duplicate timestamps are not allowed")
@@ -25,6 +31,7 @@ def main():
     parser.add_argument("--input", required=True, help="5-minute OHLCV CSV")
     parser.add_argument("--input-1m", help="1-minute confirmation OHLCV CSV (required for SIGNAL_SUITE)")
     parser.add_argument("--symbol", required=True)
+    parser.add_argument("--timezone", default="Asia/Kolkata", help="Timezone for naive CSV timestamps")
     parser.add_argument(
         "--module",
         choices=["MOMENTUM_EXPLOSION", "ORB_GAP", "SIGNAL_SUITE"],
@@ -36,7 +43,7 @@ def main():
     parser.add_argument("--other-costs", type=float, default=0)
     args = parser.parse_args()
 
-    five_minute = load_ohlcv(args.input)
+    five_minute = load_ohlcv(args.input, args.timezone)
     engine = BacktestEngine(
         slippage_bps=args.slippage_bps,
         brokerage_per_trade=args.brokerage,
@@ -45,7 +52,7 @@ def main():
     if args.module == "SIGNAL_SUITE":
         if not args.input_1m:
             raise SystemExit("--input-1m is required when --module SIGNAL_SUITE")
-        one_minute = load_ohlcv(args.input_1m)
+        one_minute = load_ohlcv(args.input_1m, args.timezone)
         trades = engine.run_signal_suite(five_minute, one_minute, args.symbol)
     elif args.module == "MOMENTUM_EXPLOSION":
         trades = engine.run_momentum(five_minute, args.symbol)
