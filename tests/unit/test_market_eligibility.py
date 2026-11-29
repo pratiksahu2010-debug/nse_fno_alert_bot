@@ -82,3 +82,11 @@ def test_cas_status_blocks_segment_even_when_segment_status_is_normal_open():
     assert ws.instrument_market_open("NSE_EQ|TEST") is False
     assert ws.blocked_market_ticks == 1
     assert seen == []
+
+
+
+def test_unclassified_instrument_segment_is_reported_and_not_eligible():
+    ws, _ = manager("NORMAL_OPEN")
+    ws.keys = ["NSE_EQ|KNOWN", "NSE_INDEX|MISSING"]
+    assert ws.eligible_keys() == ["NSE_EQ|KNOWN"]
+    assert ws.unclassified_keys() == ["NSE_INDEX|MISSING"]
