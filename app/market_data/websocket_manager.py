@@ -217,6 +217,19 @@ class WebsocketManager:
         """Instrument keys whose exchange segment is explicitly NORMAL_OPEN."""
         return [key for key in self.keys if self.instrument_market_open(key)]
 
+    def unclassified_keys(self):
+        """Subscribed instruments whose exchange segment has no known market state."""
+        unknown = []
+        for key in self.keys:
+            value = str(key)
+            if "|" in value:
+                segment = value.split("|", 1)[0]
+                if segment not in self.market_status:
+                    unknown.append(key)
+            elif not self.market_status:
+                unknown.append(key)
+        return unknown
+
     def stale_keys(self):
         if self.market_closed:
             return []
