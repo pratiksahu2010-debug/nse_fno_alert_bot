@@ -29,10 +29,16 @@ class BacktestEngine:
             from zoneinfo import ZoneInfo
             if future.index.tz is None:
                 future_dates = future.index.date
-                signal_day = sig.timestamp.date()
+                signal_day = (
+                    sig.timestamp.astimezone(ZoneInfo("Asia/Kolkata")).date()
+                    if sig.timestamp.tzinfo is not None else sig.timestamp.date()
+                )
             else:
                 future_dates = future.index.tz_convert("Asia/Kolkata").date
-                signal_day = sig.timestamp.astimezone(ZoneInfo("Asia/Kolkata")).date()
+                signal_day = (
+                    sig.timestamp.astimezone(ZoneInfo("Asia/Kolkata")).date()
+                    if sig.timestamp.tzinfo is not None else sig.timestamp.date()
+                )
             future = future.loc[future_dates == signal_day]
         for j,(ts,bar) in enumerate(future.iterrows()):
             prior=future.iloc[max(0,j-3):j]
@@ -93,6 +99,10 @@ class BacktestEngine:
             return pd.DataFrame()
         history = five_minute_df.sort_index().copy()
         minute_history = one_minute_df.sort_index().copy()
+        # Every replay starts from a clean strategy state so repeated runs are
+        # deterministic and cannot inherit cooldowns from a previous dataset.
+        if hasattr(self.signal_suite, "last_signal"):
+            self.signal_suite.last_signal.clear()
         rows = []
         for i in range(29, len(history)):
             candle_start = history.index[i]
