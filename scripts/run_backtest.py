@@ -1,17 +1,59 @@
-import argparse,pandas as pd
+import argparse
+import pandas as pd
+
 from app.backtesting.engine import BacktestEngine
 from app.backtesting.csv_export import export_reports
-p=argparse.ArgumentParser(description='Chronological 5-minute OHLCV backtest')
-p.add_argument('--input',required=True); p.add_argument('--symbol',required=True)
-p.add_argument('--module',choices=['MOMENTUM_EXPLOSION','ORB_GAP'],default='MOMENTUM_EXPLOSION')
-p.add_argument('--out',default='reports'); p.add_argument('--slippage-bps',type=float,default=5)
-p.add_argument('--brokerage',type=float,default=20); p.add_argument('--other-costs',type=float,default=0)
-a=p.parse_args()
-df=pd.read_csv(a.input)
-if 'timestamp' not in df.columns: raise SystemExit('CSV must contain timestamp,open,high,low,close,volume columns')
-required={'open','high','low','close','volume'}
-if not required.issubset(df.columns): raise SystemExit(f'Missing columns: {sorted(required-set(df.columns))}')
-df['timestamp']=pd.to_datetime(df.timestamp,utc=True); df=df.set_index('timestamp').sort_index()
-engine=BacktestEngine(slippage_bps=a.slippage_bps,brokerage_per_trade=a.brokerage,other_costs_per_trade=a.other_costs)
-trades=engine.run_momentum(df,a.symbol) if a.module=='MOMENTUM_EXPLOSION' else engine.run_orb(df,a.symbol)
-print(export_reports(trades,a.out))
+
+
+def load_ohlcv(path):
+    frame = pd.read_csv(path)
+    required = {"timestamp", "open", "high", "low", "close", "volume"}
+    missing = required - set(frame.columns)
+    if missing:
+        raise SystemExit(f"{path}: missing columns: {sorted(missing)}")
+    frame["timestamp"] = pd.to_datetime(frame["timestamp"], utc=True, errors="raise")
+    frame = frame.set_index("timestamp").sort_index()
+    if frame.index.has_duplicates:
+        raise SystemExit(f"{path}: duplicate timestamps are not allowed")
+    return frame
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Chronological NSE OHLCV backtest (5m legacy or 5m+1m Signal Suite)"
+    )
+    parser.add_argument("--input", required=True, help="5-minute OHLCV CSV")
+    parser.add_argument("--input-1m", help="1-minute confirmation OHLCV CSV (required for SIGNAL_SUITE)")
+    parser.add_argument("--symbol", required=True)
+    parser.add_argument(
+        "--module",
+        choices=["MOMENTUM_EXPLOSION", "ORB_GAP", "SIGNAL_SUITE"],
+        default="MOMENTUM_EXPLOSION",
+    )
+    parser.add_argument("--out", default="reports")
+    parser.add_argument("--slippage-bps", type=float, default=5)
+    parser.add_argument("--brokerage", type=float, default=20)
+    parser.add_argument("--other-costs", type=float, default=0)
+    args = parser.parse_args()
+
+    five_minute = load_ohlcv(args.input)
+    engine = BacktestEngine(
+        slippage_bps=args.slippage_bps,
+        brokerage_per_trade=args.brokerage,
+        other_costs_per_trade=args.other_costs,
+    )
+    if args.module == "SIGNAL_SUITE":
+        if not args.input_1m:
+            raise SystemExit("--input-1m is required when --module SIGNAL_SUITE")
+        one_minute = load_ohlcv(args.input_1m)
+        trades = engine.run_signal_suite(five_minute, one_minute, args.symbol)
+    elif args.module == "MOMENTUM_EXPLOSION":
+        trades = engine.run_momentum(five_minute, args.symbol)
+    else:
+        trades = engine.run_orb(five_minute, args.symbol)
+
+    print(export_reports(trades, args.out))
+
+
+if __name__ == "__main__":
+    main()
