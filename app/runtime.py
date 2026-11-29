@@ -380,7 +380,7 @@ class LiveRuntime:
         self._refresh_previous_close_from_history(c.instrument_key,c.end)
         rows=self.hist[c.instrument_key]
         await self._manage_trades(c, rows)
-        if c.instrument_key in self.warmup_blocked_keys:
+        if c.instrument_key in getattr(self, "warmup_blocked_keys", set()):
             return
         # Momentum enforces its own indicator warmup; ORB must still evaluate
         # from the first completed session candles even when historical warmup
@@ -394,7 +394,7 @@ class LiveRuntime:
         orb=self._evaluate_orb(c,symbol,now,df=df)
         if orb: await self._persist_signal(orb,c)
         if (getattr(self.settings, "enable_signal_suite", False)
-                and c.instrument_key not in self.suite_warmup_blocked_keys):
+                and c.instrument_key not in getattr(self, "suite_warmup_blocked_keys", set())):
             one_rows = self.one_hist.get(c.instrument_key, [])
             one_df = pd.DataFrame(
                 [{"open":x.open,"high":x.high,"low":x.low,"close":x.close,"volume":x.volume} for x in one_rows],
