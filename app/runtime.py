@@ -209,7 +209,8 @@ class LiveRuntime:
                     prior = latest_momentum.get(row.symbol)
                     if prior is None or stamp > prior:
                         latest_momentum[row.symbol] = stamp
-                if row.module in self.signal_suite.MODULES:
+                suite = getattr(self, "signal_suite", None)
+                if suite is not None and row.module in suite.MODULES:
                     suite_key = (row.module, row.symbol)
                     prior = latest_suite.get(suite_key)
                     if prior is None or stamp > prior:
@@ -218,7 +219,9 @@ class LiveRuntime:
             # Query order is not guaranteed: restore the newest persisted signal
             # per symbol so cooldown checks never compare against an older row.
             self.momentum.last_signal.update(latest_momentum)
-            self.signal_suite.last_signal.update(latest_suite)
+            suite = getattr(self, "signal_suite", None)
+            if suite is not None:
+                suite.last_signal.update(latest_suite)
     async def _warmup(self):
         """Warm 5m indicators and prior close before accepting live entries."""
         from datetime import date,timedelta
@@ -276,13 +279,17 @@ class LiveRuntime:
             )
 
     def _warmup_missing_keys(self):
-        """Return instruments missing the minimum prior-session context."""
+        """Return instruments missing the minimum history required by enabled modules."""
+        suite_enabled = bool(
+            getattr(getattr(self, "settings", None), "enable_signal_suite", False)
+        )
+        one_history = getattr(self, "one_hist", {})
         return sorted(
             inst['instrument_key']
             for inst in self.universe.instruments
             if not self.hist.get(inst['instrument_key'])
             or not self.day_refs.get(inst['instrument_key'], {}).get('previous_close')
-            or (getattr(self.settings, "enable_signal_suite", False) and len(self.one_hist.get(inst['instrument_key'], [])) < 2)
+            or (suite_enabled and len(one_history.get(inst['instrument_key'], [])) < 2)
         )
     def _remember(self,c,minutes):
         target=self.one_hist if minutes==1 else self.hist
