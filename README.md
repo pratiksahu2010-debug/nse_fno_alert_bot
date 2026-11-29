@@ -111,3 +111,8 @@ python -m compileall -q app scripts tests
 PR #25 merged the automatic reconnect candle-gap repair. Its PR CI passed 128 tests, Python compile checks and PostgreSQL 16 service initialization. The post-merge main-branch CI run #48 for commit `35abfeab75c42b40bb58588655292572bacbac12` also completed successfully: all test and compile steps passed.
 
 Tests are deterministic and do not call live APIs. Neon connectivity, Upstox authorization/feed, Render deployment, and Telegram delivery have not been live-tested because no credentials or staging account access were supplied. Do not infer production readiness from CI alone.
+
+
+## Non-live remediation and operations
+
+See [Non-live remediation and operations checklist](docs/ops/NON_LIVE_REMEDIATION_2026-11-30.md) for the current Render/Neon safety boundaries, non-live operational steps, and explicitly deferred live-market gates. This checklist does not authorize a merge, deployment, paid Render plan change, production database mutation, or live trading.
