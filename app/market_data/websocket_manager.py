@@ -168,7 +168,12 @@ class WebsocketManager:
 
     @property
     def market_closed(self):
-        return bool(self.market_status and all(status == "NORMAL_CLOSE" for status in self.market_status.values()))
+        # Upstox reports CLOSING_END after the closing phase, including on
+        # weekends/holidays. It is non-trading just like NORMAL_CLOSE.
+        non_trading = {"NORMAL_CLOSE", "CLOSING_END"}
+        return bool(self.market_status and all(
+            status in non_trading for status in self.market_status.values()
+        ))
 
     @property
     def market_active(self):
@@ -208,7 +213,11 @@ class WebsocketManager:
         if not self.connected or self.subscribed_at is None:
             return False
         if self.market_closed:
-            return self.last_market_info_at is not None and self.last_initial_snapshot_at is not None
+            # Outside trading hours, Upstox may send market_info without any
+            # instrument snapshot or live ticks. The market_info packet arrives
+            # after the authenticated socket and subscription are established;
+            # the separate historical warm-up validates the instrument data.
+            return self.last_market_info_at is not None
         packet_age = self.packet_age_seconds(now)
         tick_age = self.tick_age_seconds(now)
         return bool(self.market_active and self.last_live_packet_at is not None and packet_age is not None and packet_age <= self.stale_seconds and tick_age is not None and tick_age <= self.stale_seconds)
