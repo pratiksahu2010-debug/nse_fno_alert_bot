@@ -96,8 +96,9 @@ async def health():
     feed_fresh = bool(ws and ws.feed_fresh())
     stale = ws.stale_keys() if ws else []
     eligible = ws.eligible_keys() if ws and hasattr(ws, "eligible_keys") else []
+    unclassified = ws.unclassified_keys() if ws and hasattr(ws, "unclassified_keys") else []
     instrument_fresh = bool(
-        ws and (
+        ws and not unclassified and (
             ws.market_closed
             or (eligible and not stale)
         )
@@ -143,6 +144,9 @@ async def health():
         "feed_reconnect_count": ws.reconnect_count if ws else 0,
         "feed_received_ticks": ws.received_ticks if ws else 0,
         "stale_instruments": len(stale),
+        "stale_instrument_keys": stale,
+        "unclassified_instruments": len(unclassified),
+        "unclassified_instrument_keys": unclassified,
         "eligible_instruments": len(eligible),
         "fresh_instruments": max(0, len(eligible) - len(stale)),
         "instrument_freshness": instrument_fresh,
