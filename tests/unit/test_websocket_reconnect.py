@@ -141,3 +141,21 @@ def test_closing_end_and_normal_close_are_both_non_trading_market_states():
     assert manager.eligible_keys() == []
     assert manager.stale_keys() == []
 
+
+def test_market_info_and_live_feed_snapshot_are_sufficient_when_segments_are_closed():
+    manager = WebsocketManager(None, ["NSE_EQ|X"], lambda payload: payload, noop)
+    manager.connected = True
+    manager.subscribed_at = 100.0
+    asyncio.run(manager._handle_payload({
+        "packet_type": "market_info", "ticks": [],
+        "market_status": {"NSE_EQ": "CLOSING_END"},
+    }))
+    tick = SimpleNamespace(instrument_key="NSE_EQ|X")
+    asyncio.run(manager._handle_payload({
+        "packet_type": "live_feed", "ticks": [tick], "market_status": {},
+    }))
+    assert manager.market_closed is True
+    assert manager.feed_fresh() is True
+    assert manager.received_live_ticks == 1
+    assert manager.blocked_market_ticks == 1
+
