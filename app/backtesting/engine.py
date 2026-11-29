@@ -3,14 +3,16 @@ import pandas as pd
 from datetime import timedelta
 from ..strategies.orb_gap import ORBGapStrategy
 from ..strategies.momentum_explosion import MomentumExplosionStrategy
+from ..strategies.signal_suite import SignalSuite
 from ..risk.stop_loss import structural_stop
 from ..risk.targets import calculate_levels
 from ..risk.trade_manager import TradeState
 from ..strategies.indicators import atr
 
 class BacktestEngine:
-    def __init__(self,orb=None,momentum=None,slippage_bps=5,brokerage_per_trade=20,other_costs_per_trade=0):
+    def __init__(self,orb=None,momentum=None,slippage_bps=5,brokerage_per_trade=20,other_costs_per_trade=0,signal_suite=None):
         self.orb=orb or ORBGapStrategy(); self.momentum=momentum or MomentumExplosionStrategy()
+        self.signal_suite=signal_suite or SignalSuite()
         self.slip=slippage_bps/10000; self.fee=brokerage_per_trade+other_costs_per_trade
     def _simulate(self,df,i,sig,symbol):
         a=float(sig.metadata.get('atr') or 0)
@@ -20,6 +22,24 @@ class BacktestEngine:
         state=TradeState(entry=sig.entry,stop=sl,direction=sig.direction)
         exit_price=None; reason='OPEN'; exit_ts=None; tp1_hit=False
         future=df.iloc[i+1:]
+        # These are intraday signal strategies: never carry a simulated position
+        # into the next NSE session. Convert aware timestamps to IST; naive
+        # research indexes are treated as already-local exchange time.
+        if isinstance(future.index, pd.DatetimeIndex) and len(future):
+            from zoneinfo import ZoneInfo
+            if future.index.tz is None:
+                future_dates = future.index.date
+                signal_day = (
+                    sig.timestamp.astimezone(ZoneInfo("Asia/Kolkata")).date()
+                    if sig.timestamp.tzinfo is not None else sig.timestamp.date()
+                )
+            else:
+                future_dates = future.index.tz_convert("Asia/Kolkata").date
+                signal_day = (
+                    sig.timestamp.astimezone(ZoneInfo("Asia/Kolkata")).date()
+                    if sig.timestamp.tzinfo is not None else sig.timestamp.date()
+                )
+            future = future.loc[future_dates == signal_day]
         for j,(ts,bar) in enumerate(future.iterrows()):
             prior=future.iloc[max(0,j-3):j]
             swing=None
@@ -70,4 +90,46 @@ class BacktestEngine:
                     trade=self._simulate(daydf,j,sig,symbol)
                     if trade: rows.append(trade)
                     break
+        return pd.DataFrame(rows)
+
+
+    def run_signal_suite(self, five_minute_df, one_minute_df, symbol):
+        """Replay a combined single-position portfolio without future 1m leakage."""
+        if five_minute_df is None or one_minute_df is None or five_minute_df.empty or one_minute_df.empty:
+            return pd.DataFrame()
+        history = five_minute_df.sort_index().copy()
+        minute_history = one_minute_df.sort_index().copy()
+        if not isinstance(history.index, pd.DatetimeIndex) or not isinstance(minute_history.index, pd.DatetimeIndex):
+            raise ValueError("Signal Suite replay requires DatetimeIndex inputs")
+        if history.index.has_duplicates or minute_history.index.has_duplicates:
+            raise ValueError("Signal Suite replay does not accept duplicate candle timestamps")
+        if not history.index.is_monotonic_increasing or not minute_history.index.is_monotonic_increasing:
+            raise ValueError("Signal Suite replay requires chronological candle timestamps")
+        if history.index.tz != minute_history.index.tz:
+            raise ValueError("5m and 1m replay indexes must use the same timezone")
+        if hasattr(self.signal_suite, "last_signal"):
+            self.signal_suite.last_signal.clear()
+
+        # Precompute 1m close times once; each decision uses only completed bars.
+        minute_ends = minute_history.index + pd.Timedelta(minutes=1)
+        rows = []
+        last_exit_index = -1
+        for i in range(29, len(history)):
+            if i <= last_exit_index:
+                continue
+            candle_end = history.index[i] + timedelta(minutes=5)
+            prefix_end = int(minute_ends.searchsorted(candle_end, side="right"))
+            minute_prefix = minute_history.iloc[:prefix_end]
+            candidates = self.signal_suite.evaluate(symbol, history.iloc[:i + 1], minute_prefix)
+            # These seven modules share one underlying portfolio: one open trade
+            # per symbol, even when several modules trigger on the same candle.
+            for signal in candidates:
+                trade = self._simulate(history, i, signal, symbol)
+                if not trade:
+                    continue
+                rows.append(trade)
+                self.signal_suite.mark_persisted(signal)
+                if trade["exit_timestamp"] is not None:
+                    last_exit_index = int(history.index.get_indexer([trade["exit_timestamp"]])[0])
+                break
         return pd.DataFrame(rows)

@@ -12,7 +12,7 @@ log = logging.getLogger(__name__)
 
 class WebsocketManager:
     """Upstox V3 stream with explicit transport, snapshot and live-feed state."""
-    ACTIVE_MARKET_STATES = {"PRE_OPEN_START", "PRE_OPEN_END", "NORMAL_OPEN", "CLOSING_START", "CLOSING_END"}
+    ACTIVE_MARKET_STATES = {"NORMAL_OPEN"}
 
     def __init__(self, client, keys, decoder, on_tick, mode="full", stale_seconds=90, batch_size=500, before_connect=None):
         self.client = client
@@ -34,12 +34,15 @@ class WebsocketManager:
         self.last_live_tick_at = None
         self.last_tick_at = None
         self.market_status = {}
+        self.cas_market_status = {}
+        self.pre_open_session_status = {}
         self.received_packets = 0
         self.received_initial_packets = 0
         self.received_live_packets = 0
         self.received_market_info_packets = 0
         self.received_ticks = 0
         self.received_live_ticks = 0
+        self.blocked_market_ticks = 0
         self.reconnect_count = 0
         self.connection_attempts = 0
         self.before_connect = before_connect
@@ -62,15 +65,20 @@ class WebsocketManager:
             packet_type = decoded.get("packet_type", "unknown")
             ticks = decoded.get("ticks", [])
             market_status = decoded.get("market_status", {})
+            cas_market_status = decoded.get("cas_market_status", {})
+            pre_open_session_status = decoded.get("pre_open_session_status", {})
         else:
             packet_type = "live_feed" if decoded else "unknown"
             ticks = decoded
             market_status = {}
+            cas_market_status = {}
+            pre_open_session_status = {}
         if packet_type == "market_info":
             self.received_market_info_packets += 1
             self.last_market_info_at = received_at
-            if market_status:
-                self.market_status = dict(market_status)
+            self.market_status = dict(market_status or {})
+            self.cas_market_status = dict(cas_market_status or {})
+            self.pre_open_session_status = dict(pre_open_session_status or {})
             if self.received_market_info_packets == 1:
                 log.info("Upstox V3 market_info received: segments=%s", self.market_status)
             return
@@ -99,7 +107,11 @@ class WebsocketManager:
                 self.received_live_ticks += 1
                 if self.received_live_ticks == 1:
                     log.info("Upstox V3 first live market tick received")
-            await self.on_tick(tick)
+                # Only an explicitly NORMAL_OPEN segment may reach strategies.
+                if self.instrument_market_open(tick.instrument_key):
+                    await self.on_tick(tick)
+                else:
+                    self.blocked_market_ticks += 1
 
     async def run(self):
         self.running = True
@@ -128,6 +140,9 @@ class WebsocketManager:
                     self.last_live_tick_at = None
                     self.last_tick_at = None
                     self.market_status = {}
+                    self.cas_market_status = {}
+                    self.pre_open_session_status = {}
+                    self.blocked_market_ticks = 0
                     self.last_seen.clear()
                     self.snapshot_seen.clear()
                     log.info("Upstox V3 websocket connected; sending subscriptions: instruments=%d mode=%s", len(self.keys), self.mode)
@@ -157,7 +172,23 @@ class WebsocketManager:
 
     @property
     def market_active(self):
-        return any(status in self.ACTIVE_MARKET_STATES for status in self.market_status.values())
+        # Pre-open, closing, CAS and unknown states are not normal trading.
+        return any(
+            status == "NORMAL_OPEN"
+            and segment not in self.cas_market_status
+            and segment not in self.pre_open_session_status
+            for segment, status in self.market_status.items()
+        )
+
+    def instrument_market_open(self, instrument_key):
+        """Fail closed unless this instrument's exchange segment is NORMAL_OPEN."""
+        segment = str(instrument_key).split("|", 1)[0]
+        if segment in self.cas_market_status or segment in self.pre_open_session_status:
+            return False
+        if segment in self.market_status:
+            return self.market_status[segment] == "NORMAL_OPEN"
+        # Synthetic keys used by isolated tests have no exchange prefix.
+        return bool(self.market_active and "|" not in str(instrument_key))
 
     def stop(self):
         self.running = False
@@ -182,8 +213,28 @@ class WebsocketManager:
         tick_age = self.tick_age_seconds(now)
         return bool(self.market_active and self.last_live_packet_at is not None and packet_age is not None and packet_age <= self.stale_seconds and tick_age is not None and tick_age <= self.stale_seconds)
 
+    def eligible_keys(self):
+        """Instrument keys whose exchange segment is explicitly NORMAL_OPEN."""
+        return [key for key in self.keys if self.instrument_market_open(key)]
+
+    def unclassified_keys(self):
+        """Subscribed instruments whose exchange segment has no known market state."""
+        unknown = []
+        for key in self.keys:
+            value = str(key)
+            if "|" in value:
+                segment = value.split("|", 1)[0]
+                if segment not in self.market_status:
+                    unknown.append(key)
+            elif not self.market_status:
+                unknown.append(key)
+        return unknown
+
     def stale_keys(self):
         if self.market_closed:
             return []
         now = time.time()
-        return [key for key in self.keys if now - self.last_seen.get(key, 0) > self.stale_seconds]
+        return [
+            key for key in self.eligible_keys()
+            if now - self.last_seen.get(key, 0) > self.stale_seconds
+        ]
