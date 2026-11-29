@@ -97,3 +97,28 @@ def test_backtest_export_writes_per_module_summary(tmp_path):
     export_reports(trades, tmp_path)
     report = pd.read_csv(tmp_path / "module_summary.csv")
     assert set(report.module) == {"BIG_MOMENTUM", "VOLUME_BREAKOUT"}
+
+
+
+def test_backtest_csv_loader_localizes_naive_nse_timestamps_as_ist(tmp_path):
+    from scripts.run_backtest import load_ohlcv
+
+    source = tmp_path / "bars.csv"
+    pd.DataFrame([{
+        "timestamp": "2026-11-02 09:15:00",
+        "open": 100, "high": 101, "low": 99, "close": 100.5, "volume": 1000,
+    }]).to_csv(source, index=False)
+    loaded = load_ohlcv(source)
+    assert loaded.index[0] == pd.Timestamp("2026-11-02 03:45:00+00:00")
+
+
+def test_backtest_csv_loader_preserves_explicit_timestamp_timezone(tmp_path):
+    from scripts.run_backtest import load_ohlcv
+
+    source = tmp_path / "bars.csv"
+    pd.DataFrame([{
+        "timestamp": "2026-11-02T09:15:00+05:30",
+        "open": 100, "high": 101, "low": 99, "close": 100.5, "volume": 1000,
+    }]).to_csv(source, index=False)
+    loaded = load_ohlcv(source)
+    assert loaded.index[0] == pd.Timestamp("2026-11-02 03:45:00+00:00")
