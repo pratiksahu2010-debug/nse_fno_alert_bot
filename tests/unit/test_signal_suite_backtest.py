@@ -50,3 +50,33 @@ def test_per_module_summary_keeps_strategy_results_separate():
     assert summary["B"]["total_trades"] == 1
     assert summary["B"]["win_rate"] == 100.0
     assert summary["A"]["average_loss_pct"] == 5.0
+
+
+
+def test_intraday_backtest_closes_at_session_end_without_overnight_lookahead():
+    from datetime import timedelta
+    from app.signals.models import Signal
+
+    index = pd.DatetimeIndex([
+        pd.Timestamp("2026-11-02 03:45:00+00:00"),
+        pd.Timestamp("2026-11-02 03:50:00+00:00"),
+        pd.Timestamp("2026-11-02 03:55:00+00:00"),
+        pd.Timestamp("2026-11-03 03:45:00+00:00"),
+    ])
+    frame = pd.DataFrame({
+        "open": [100.0, 100.0, 101.0, 101.0],
+        "high": [101.0, 101.2, 101.5, 120.0],
+        "low": [99.0, 99.5, 100.0, 100.0],
+        "close": [100.0, 101.0, 101.3, 119.0],
+        "volume": [1000.0] * 4,
+    }, index=index)
+    signal = Signal.create(
+        "ABC", "BIG_MOMENTUM", "CALL", "BULLISH_MOMENTUM",
+        index[0].to_pydatetime() + timedelta(minutes=5), 100.0,
+        {"atr": 1.0, "structure_low": 98.0, "structure_high": 102.0},
+    )
+    trade = BacktestEngine()._simulate(frame, 0, signal, "ABC")
+    assert trade is not None
+    assert trade["reason"] == "EOD"
+    assert trade["exit_timestamp"].date() == index[2].date()
+    assert trade["exit"] == 101.3
