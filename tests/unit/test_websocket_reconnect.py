@@ -123,3 +123,21 @@ def test_unknown_market_state_does_not_claim_closed_market_readiness():
     manager.market_status = {"NSE_EQ": "UNKNOWN_99"}
     assert manager.market_closed is False
     assert manager.feed_fresh() is False
+
+
+def test_closing_end_and_normal_close_are_both_non_trading_market_states():
+    manager = WebsocketManager(None, ["NSE_EQ|X", "NSE_FO|Y"], lambda payload: payload, noop)
+    manager.connected = True
+    manager.subscribed_at = 100.0
+    asyncio.run(manager._handle_payload({
+        "packet_type": "market_info", "ticks": [],
+        "market_status": {
+            "NSE_EQ": "CLOSING_END",
+            "NSE_FO": "NORMAL_CLOSE",
+        },
+    }))
+    assert manager.market_closed is True
+    assert manager.market_active is False
+    assert manager.eligible_keys() == []
+    assert manager.stale_keys() == []
+
