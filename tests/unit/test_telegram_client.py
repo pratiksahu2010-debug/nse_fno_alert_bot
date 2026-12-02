@@ -83,3 +83,21 @@ async def test_api_rejection_does_not_echo_response_payload():
         assert "VERY_SECRET_BOT_TOKEN" not in str(caught.value)
     finally:
         await client.close()
+
+
+@pytest.mark.asyncio
+async def test_invalid_retry_after_is_bounded():
+    async def handler(request):
+        return httpx.Response(
+            429,
+            request=request,
+            json={"ok": False, "parameters": {"retry_after": "nan"}},
+        )
+
+    client = await client_with_response(handler)
+    try:
+        with pytest.raises(TelegramRateLimitError) as caught:
+            await client.send("test alert")
+        assert caught.value.retry_after == 5.0
+    finally:
+        await client.close()
