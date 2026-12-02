@@ -37,6 +37,16 @@ def test_liveness_remains_available_when_database_url_is_missing(monkeypatch):
         readiness_body = json.loads(readiness.body)
         assert readiness_body["ready"] is False
         assert "database" in readiness_body["not_ready_reasons"]
+
+        # A later database/schema failure must not expose its exception text
+        # (which may contain host or credential details) through /health or /ready.
+        main.engine = object()
+        def fail_verification(_engine):
+            raise RuntimeError("postgresql://user:secret-password@private-host/db")
+        monkeypatch.setattr(main, "verify_migrations", fail_verification)
+        asyncio.run(main.initialize_runtime())
+        assert main.startup_error == "Runtime initialization failed (RuntimeError)"
+        assert "secret-password" not in main.startup_error
     finally:
         sys.modules.pop("app.main", None)
         if previous is not None:
