@@ -71,3 +71,18 @@ Hard invariants:
 **Not production-ready.** Repository-level CI is useful evidence, but it cannot replace the paid always-on hosting decision, Render dashboard health-check reconciliation, a staging restore rehearsal, authorized credentials, live feed checks, Telegram staging delivery, or paper-market validation.
 
 No production Render setting, deployment, restart, Neon schema, or production data was changed by this checklist.
+
+
+## Read-only validation update — 2026-12-02
+
+The existing Neon staging branch `fno-repair-staging-2026-11-28` (`br-patient-hill-b33ttpnx`) was compared with production (`br-sparkling-violet-b3qja3pm`) in project `dry-haze-69731348` using read-only queries:
+
+- Database schema comparison: no diff reported.
+- Migration ledger: versions 1–7 and all seven checksums match between production and staging.
+- Existing rows: `signals`, `signal_events`, `risk_levels`, `active_trades`, `alert_outbox`, and `alert_deliveries` each contain 22 rows on both branches.
+- New event/projection tables: `domain_events`, `aggregate_snapshots`, `aggregate_projections`, `domain_outbox`, and `aggregate_snapshot_checksums` each contain 0 rows on both branches.
+- Five foreign-key orphan checks returned 0 failures on both branches.
+
+This establishes current schema/ledger/count parity for the existing staging branch; it is **not** a fresh snapshot-restore rehearsal and does not establish disaster-recovery RTO/RPO. No SQL writes, migrations, branch creation, branch deletion, or production data changes were performed for this check.
+
+PR #43 was merged on 2026-11-29 outside this continuation. Its documentation-only merge commit `55bed941f7b3ac0547f98532b216785901c082f4` triggered Render's configured automatic deployment `dep-dc68mce0tbcc73f0q0a0`, which Render reports as live. No application-code change was included in that PR. This confirms that even documentation-only merges to `main` trigger a Render deployment under the current auto-deploy configuration.

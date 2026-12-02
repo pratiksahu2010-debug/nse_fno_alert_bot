@@ -16,7 +16,16 @@ from .readiness import readiness_snapshot
 settings = Settings()
 configure_logging(settings.log_level)
 log = logging.getLogger(__name__)
-engine = make_engine(settings.database_url)
+try:
+    engine = make_engine(settings.database_url)
+except Exception as exc:
+    # Keep the HTTP process alive so /live remains a true liveness probe even
+    # when database configuration is absent or invalid. Readiness stays false.
+    engine = None
+    log.error(
+        "Database engine configuration unavailable (%s); liveness will remain available",
+        type(exc).__name__,
+    )
 
 runtime = None
 startup_task = None
@@ -34,6 +43,10 @@ async def initialize_runtime():
     startup_error = None
     candidate = None
     try:
+        if engine is None:
+            raise RuntimeError(
+                "DATABASE_URL is missing or invalid; runtime initialization skipped"
+            )
         # Schema verification is read-only; apply migrations explicitly before deployment.
         await asyncio.to_thread(verify_migrations, engine)
         # Build and validate the complete reviewed stock universe before starting signals.
@@ -52,7 +65,11 @@ async def initialize_runtime():
         runtime = candidate
         log.info("Live alert runtime initialized successfully")
     except Exception as exc:
-        startup_error = str(exc)
+        startup_error = (
+            "DATABASE_URL is missing or invalid; runtime initialization skipped"
+            if engine is None
+            else f"Runtime initialization failed ({type(exc).__name__})"
+        )
         log.exception("Live runtime initialization failed; health will report degraded state")
         if candidate is not None:
             try:
@@ -86,9 +103,10 @@ app = FastAPI(title="NSE F&O Alert Bot", version="2.2.0", lifespan=lifespan)
 async def health():
     db = False
     try:
-        with engine.connect() as connection:
-            connection.exec_driver_sql("SELECT 1")
-        db = True
+        if engine is not None:
+            with engine.connect() as connection:
+                connection.exec_driver_sql("SELECT 1")
+            db = True
     except Exception:
         pass
     ws = runtime.ws if runtime else None
