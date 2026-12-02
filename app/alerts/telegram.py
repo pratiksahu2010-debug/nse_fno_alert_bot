@@ -1,4 +1,6 @@
 """Telegram delivery adapter with credential-safe error reporting."""
+import math
+
 import httpx
 
 
@@ -42,7 +44,10 @@ class TelegramClient:
         if response.status_code == 429:
             retry = (data.get("parameters") or {}).get("retry_after", 5) if isinstance(data, dict) else 5
             try:
-                retry_after = max(float(retry), 1.0)
+                retry_after = float(retry)
+                if not math.isfinite(retry_after):
+                    retry_after = 5.0
+                retry_after = min(max(retry_after, 1.0), 300.0)
             except (TypeError, ValueError, OverflowError):
                 retry_after = 5.0
             raise TelegramRateLimitError("Telegram rate limit reached", retry_after)
