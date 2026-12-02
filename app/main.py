@@ -65,7 +65,11 @@ async def initialize_runtime():
         runtime = candidate
         log.info("Live alert runtime initialized successfully")
     except Exception as exc:
-        startup_error = str(exc)
+        startup_error = (
+            "DATABASE_URL is missing or invalid; runtime initialization skipped"
+            if engine is None
+            else f"Runtime initialization failed ({type(exc).__name__})"
+        )
         log.exception("Live runtime initialization failed; health will report degraded state")
         if candidate is not None:
             try:
