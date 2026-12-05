@@ -38,22 +38,22 @@ def format_hybrid_signal(signal, levels, options=None):
             for item in rows
         ]
         lot = next((item.get("lot_size") for item in rows if item.get("lot_size")), None)
-        option_text = "\\n".join(option_lines) + (f"\\nLot size: {lot}" if lot else "\\nLot size: unavailable from contract master")
+        option_text = "\n".join(option_lines) + (f"\nLot size: {lot}" if lot else "\nLot size: unavailable from contract master")
     else:
         option_text = f"Option context unavailable: {(options or {}).get('reason', 'not_resolved')}"
     return (
-        f"{'🟢' if side == 'CALL' else '🔴'} {'PAPER' if meta.get('paper_mode', True) else 'SIGNAL'} — {signal.symbol} {label}\\n"
-        f"Tier {tier} — {size}\\nSignal time: {stamp}\\n"
-        f"Underlying entry: ₹{levels['entry']:.2f}\\n"
-        f"Underlying SL: ₹{levels['sl']:.2f}\\nUnderlying target: ₹{levels['tp1']:.2f}\\n"
-        f"Risk/reward: 1:{levels['rr']:.2f}\\n"
-        f"ATR: {meta['atr']:.4f}\\n"
-        f"EMA9 / EMA21: {meta['ema9']:.4f} / {meta['ema21']:.4f}\\n"
-        f"VWAP: {meta['vwap']:.4f}\\nRSI: {meta['rsi']:.2f}\\n"
-        f"ADX: {meta['adx']:.2f} (+DI {meta['plus_di']:.2f} / -DI {meta['minus_di']:.2f})\\n"
-        f"RVOL: {meta['rvol']:.2f}\\nEMA gap: {meta['ema_gap_pct']:.4f}%\\n"
-        f"VWAP distance: {meta['vwap_dist_pct']:.4f}%\\n\\n"
-        f"Option suggestions (quote context only):\\n{option_text}\\n"
-        "Premium is informational only; strategy levels and backtest are on the underlying.\\n"
+        f"{'🟢' if side == 'CALL' else '🔴'} {'PAPER' if meta.get('paper_mode', True) else 'SIGNAL'} — {signal.symbol} {label}\n"
+        f"Tier {tier} — {size}\nSignal time: {stamp}\n"
+        f"Underlying entry: ₹{levels['entry']:.2f}\n"
+        f"Underlying SL: ₹{levels['sl']:.2f}\nUnderlying target: ₹{levels['tp1']:.2f}\n"
+        f"Risk/reward: 1:{levels['rr']:.2f}\n"
+        f"ATR: {meta['atr']:.4f}\n"
+        f"EMA9 / EMA21: {meta['ema9']:.4f} / {meta['ema21']:.4f}\n"
+        f"VWAP: {meta['vwap']:.4f}\nRSI: {meta['rsi']:.2f}\n"
+        f"ADX: {meta['adx']:.2f} (+DI {meta['plus_di']:.2f} / -DI {meta['minus_di']:.2f})\n"
+        f"RVOL: {meta['rvol']:.2f}\nEMA gap: {meta['ema_gap_pct']:.4f}%\n"
+        f"VWAP distance: {meta['vwap_dist_pct']:.4f}%\n\n"
+        f"Option suggestions (quote context only):\n{option_text}\n"
+        "Premium is informational only; strategy levels and backtest are on the underlying.\n"
         "Signal-only PAPER alert — no order has been placed."
     )

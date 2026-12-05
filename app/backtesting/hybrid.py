@@ -114,6 +114,9 @@ def summarize_hybrid(trades, timezone_name="Asia/Kolkata", session_days=None):
     days = max(1, len(session_days) if session_days is not None else local_dates.nunique())
     return {
         "trades": int(len(ordered)),
+        "tp_count": int((ordered.outcome == "TP").sum()),
+        "sl_count": int((ordered.outcome == "SL").sum()),
+        "time_count": int((ordered.outcome == "TIME").sum()),
         "win_pct": round(float((net > 0).mean() * 100), 2),
         "net_r_per_trade": round(float(net.mean()), 4),
         "total_net_r": round(float(net.sum()), 4),
@@ -134,6 +137,14 @@ def build_hybrid_report(trades, timezone_name="Asia/Kolkata", session_days=None)
         for tier in ("A", "B"):
             group = side_trades[side_trades.tier == tier] if not side_trades.empty else side_trades
             report[side][f"TIER_{tier}"] = summarize_hybrid(group, timezone_name, session_days)
+            if not group.empty:
+                group_local = pd.to_datetime(group.timestamp, utc=True).dt.tz_convert(timezone_name)
+                report[side][f"TIER_{tier}_BEFORE_2026_11_09"] = summarize_hybrid(
+                    group[group_local.dt.date < pd.Timestamp("2026-11-09").date()], timezone_name, session_days
+                )
+                report[side][f"TIER_{tier}_FROM_2026_11_09"] = summarize_hybrid(
+                    group[group_local.dt.date >= pd.Timestamp("2026-11-09").date()], timezone_name, session_days
+                )
         if not side_trades.empty:
             local = pd.to_datetime(side_trades.timestamp, utc=True).dt.tz_convert(timezone_name)
             before = side_trades[local.dt.date < pd.Timestamp("2026-11-09").date()]
@@ -154,6 +165,8 @@ def build_hybrid_report(trades, timezone_name="Asia/Kolkata", session_days=None)
     report["WARNINGS"] = {
         "put_below_0_10r_after_50": bool(put_all["trades"] >= 50 and put_all["net_r_per_trade"] < 0.10),
         "same_period_used_for_strategy_selection": True,
+        "call_side_not_validated": True,
+        "call_note": "CALL rules are experimental and must remain behind the per-side performance guard.",
         "overfit_note": "The requested six-week sample was used during strategy selection; these results are in-sample and require a later untouched out-of-sample period.",
     }
     return report

@@ -101,7 +101,8 @@ def test_six_worked_signal_fixtures_assert_every_indicator(monkeypatch, directio
     row["local_bar_end"] = stamps.iloc[-1]
     previous = pd.DataFrame([prev], index=[idx[-2]])
     for key in vals:
-        previous[key] = vals[key]
+        if key not in {"ema9", "ema21"}:
+            previous[key] = vals[key]
     combined = pd.concat([previous, row]).reindex(idx[-2:])
     monkeypatch.setattr(module, "hybrid_indicators", lambda *_a, **_k: combined)
     strategy = HybridCallPutStrategy(HybridConfig())

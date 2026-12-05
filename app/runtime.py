@@ -404,7 +404,8 @@ class LiveRuntime:
         inst=next((x for x in self.universe.instruments if x["instrument_key"]==c.instrument_key),None)
         if not inst:return
         symbol=inst["symbol"]; now=c.end
-        if getattr(self.settings, "enable_put", True) or getattr(self.settings, "enable_call", True):
+        if (hasattr(self,"hybrid") and hasattr(self,"Session")
+                and (getattr(self.settings, "enable_put", False) or getattr(self.settings, "enable_call", False))):
             if not self._hybrid_has_open_trade(symbol) and not self._hybrid_daily_cap_reached(symbol, now):
                 call_guarded=self._hybrid_call_guarded()
                 candidate=self.hybrid.evaluate(symbol,df,call_guarded=False)
