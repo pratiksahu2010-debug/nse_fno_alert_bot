@@ -139,12 +139,12 @@ class HybridCallPutStrategy:
         self.timezone_name = timezone_name
         self.last_signal = {}
 
-    def evaluate(self, symbol, df, call_guarded=False):
+    def evaluate(self, symbol, df, call_guarded=False, indicators=None):
         """Return at most one candidate on the last completed bar; no partial candles accepted."""
         cfg = self.config
         if len(df) < 40:
             return None
-        ind = hybrid_indicators(df, timezone_name=self.timezone_name)
+        ind = indicators if indicators is not None else hybrid_indicators(df, timezone_name=self.timezone_name)
         if len(ind) < 2:
             return None
         now = ind.iloc[-1]

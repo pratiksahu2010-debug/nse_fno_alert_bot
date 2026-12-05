@@ -1,9 +1,10 @@
 """Underlying-only Hybrid CALL/PUT replay using the exact live strategy evaluator."""
 from datetime import time
 from zoneinfo import ZoneInfo
+import numpy as np
 import pandas as pd
 
-from ..strategies.hybrid_call_put import HybridCallPutStrategy, HybridConfig
+from ..strategies.hybrid_call_put import HybridCallPutStrategy, HybridConfig, hybrid_indicators
 
 
 ROUND_TRIP_COST_PCT = 0.0004
@@ -24,35 +25,37 @@ def simulate_hybrid_trade(df, signal, signal_index, config=None, cost_pct=ROUND_
     direction = signal.direction
     local = _local_index(df.index, timezone_name)
     signal_day = signal.timestamp.astimezone(ZoneInfo(timezone_name)).date() if signal.timestamp.tzinfo else signal.timestamp.date()
-    future_positions = range(signal_index + 1, len(df))
-    exit_price = None
-    exit_stamp = None
-    outcome = None
-
-    for j in future_positions:
-        bar = df.iloc[j]
-        bar_end = df.index[j] + pd.Timedelta(minutes=5)
-        bar_end_local = (bar_end.tz_localize(timezone_name) if bar_end.tzinfo is None else bar_end.tz_convert(timezone_name))
-        if bar_end_local.date() != signal_day:
-            break
-        if direction == "CALL":
-            stop_hit = float(bar.low) <= stop
-            target_hit = float(bar.high) >= target
-        else:
-            stop_hit = float(bar.high) >= stop
-            target_hit = float(bar.low) <= target
-        if stop_hit:  # Conservative: SL wins if both levels are touched.
-            exit_price, outcome, exit_stamp = stop, "SL", bar_end
-            break
-        if target_hit:
-            exit_price, outcome, exit_stamp = target, "TP", bar_end
-            break
-        if bar_end_local.time().replace(tzinfo=None) >= time.fromisoformat(cfg.exit_time):
-            exit_price, outcome, exit_stamp = float(bar.close), "TIME", bar_end
-            break
-
-    if exit_price is None:
+    future = df.iloc[signal_index + 1:]
+    if future.empty:
         return None
+    future_end = future.index + pd.Timedelta(minutes=5)
+    local_end = future_end.tz_localize(timezone_name) if future_end.tz is None else future_end.tz_convert(timezone_name)
+    same_day = np.asarray(local_end.date) == signal_day
+    if not same_day.any():
+        return None
+    positions = np.flatnonzero(same_day)
+    future = future.iloc[positions]
+    local_end = local_end[positions]
+    if direction == "CALL":
+        stop_hits = future.low.to_numpy(dtype=float) <= stop
+        target_hits = future.high.to_numpy(dtype=float) >= target
+    else:
+        stop_hits = future.high.to_numpy(dtype=float) >= stop
+        target_hits = future.low.to_numpy(dtype=float) <= target
+    time_hits = np.asarray([stamp.time().replace(tzinfo=None) >= time.fromisoformat(cfg.exit_time) for stamp in local_end])
+    candidates = np.flatnonzero(stop_hits | target_hits | time_hits)
+    if not len(candidates):
+        return None
+    rel = int(candidates[0])
+    global_index = signal_index + 1 + int(positions[rel])
+    bar = future.iloc[rel]
+    exit_stamp = future_end[positions[rel]]
+    if stop_hits[rel]:  # Conservative: SL wins if both levels are touched.
+        exit_price, outcome = stop, "SL"
+    elif target_hits[rel]:
+        exit_price, outcome = target, "TP"
+    else:
+        exit_price, outcome = float(bar.close), "TIME"
     gross_points = exit_price - entry if direction == "CALL" else entry - exit_price
     gross_r = gross_points / risk
     cost_r = (entry * cost_pct) / risk
@@ -61,7 +64,7 @@ def simulate_hybrid_trade(df, signal, signal_index, config=None, cost_pct=ROUND_
         "signal_id": signal.signal_id, "symbol": signal.symbol, "module": signal.module,
         "direction": direction, "tier": signal.metadata["tier"], "timestamp": signal.timestamp,
         "exit_timestamp": exit_stamp, "entry": entry, "sl": stop, "target": target,
-        "exit": exit_price, "exit_index": j, "outcome": outcome, "gross_r": gross_r, "cost_r": cost_r,
+        "exit": exit_price, "exit_index": global_index, "outcome": outcome, "gross_r": gross_r, "cost_r": cost_r,
         "net_r": net_r, "holding_minutes": (exit_stamp - signal.timestamp).total_seconds() / 60,
         **{key: signal.metadata[key] for key in (
             "atr", "ema9", "ema21", "vwap", "rsi", "adx", "plus_di", "minus_di",
@@ -85,10 +88,13 @@ class HybridBacktestEngine:
             raise ValueError("Hybrid replay rejects duplicate timestamps")
         rows = []
         last_exit = -1
+        indicator_history = hybrid_indicators(history, timezone_name=self.timezone_name)
         for i in range(39, len(history)):
             if i <= last_exit:
                 continue
-            signal = self.strategy.evaluate(symbol, history.iloc[:i + 1])
+            signal = self.strategy.evaluate(
+                symbol, history.iloc[:i + 1], indicators=indicator_history.iloc[:i + 1]
+            )
             if signal is None:
                 continue
             trade = simulate_hybrid_trade(

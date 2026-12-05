@@ -23,6 +23,8 @@ def main():
     engine = HybridBacktestEngine(timezone_name=args.timezone, cost_pct=args.cost_pct)
     frames = []
     session_days = set()
+    observed_session_days = set()
+    total_bars = 0
     with zipfile.ZipFile(args.zip) as archive:
         names = [name for name in archive.namelist() if name.lower().endswith(".csv") and not name.startswith("__MACOSX/")]
         for name in sorted(names):
@@ -37,7 +39,11 @@ def main():
                 tmp.unlink(missing_ok=True)
             if len(history):
                 local = history.index.tz_convert(args.timezone)
-                session_days.update(local.date.tolist())
+                observed_session_days.update(local.date.tolist())
+                daily_counts = pd.Series(1, index=local.date).groupby(level=0).sum()
+                # Ignore short special-session data (e.g. Muhurat) in regular-session signals/day.
+                session_days.update(day for day, count in daily_counts.items() if int(count) >= 30)
+                total_bars += len(history)
             if len(history) < 40:
                 continue
             trades = engine.run(history, symbol)
@@ -48,6 +54,13 @@ def main():
         all_trades = all_trades.sort_values(["timestamp", "symbol"]).reset_index(drop=True)
     all_trades.to_csv(out / "hybrid_trades.csv", index=False)
     report = build_hybrid_report(all_trades, args.timezone, session_days)
+    report["DATASET"] = {
+        "symbols": len(names), "bars": total_bars,
+        "regular_sessions": len(session_days),
+        "observed_sessions": len(observed_session_days),
+        "excluded_short_sessions": sorted(str(day) for day in observed_session_days - session_days),
+        "cost_assumption": f"{args.cost_pct * 100:.4f}% round-trip of underlying entry",
+    }
     (out / "hybrid_report.json").write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")
     print(json.dumps(report, indent=2, allow_nan=False))
     print(f"Trades CSV: {out / 'hybrid_trades.csv'}")
