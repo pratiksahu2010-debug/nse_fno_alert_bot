@@ -92,8 +92,12 @@ class HybridBacktestEngine:
         for i in range(39, len(history)):
             if i <= last_exit:
                 continue
+            # The live evaluator reads only the latest completed bar and its predecessor.
+            # Keep the 40-bar warmup window instead of copying the full prefix on every iteration.
+            start = max(0, i - 39)
             signal = self.strategy.evaluate(
-                symbol, history.iloc[:i + 1], indicators=indicator_history.iloc[:i + 1]
+                symbol, history.iloc[start:i + 1],
+                indicators=indicator_history.iloc[start:i + 1],
             )
             if signal is None:
                 continue
