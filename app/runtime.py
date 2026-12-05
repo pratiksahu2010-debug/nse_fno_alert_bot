@@ -14,13 +14,14 @@ from .strategies.orb_gap import ORBGapStrategy
 from .strategies.indicators import relative_volume, session_vwap
 from .strategies.momentum_explosion import MomentumExplosionStrategy
 from .strategies.signal_suite import SignalSuite
+from .strategies.hybrid_call_put import HybridCallPutStrategy, HybridConfig
 from .signals.coordinator import SignalCoordinator
 from .actors.shadow_runtime import ShadowActorRegistry
 from .risk.stop_loss import structural_stop
 from .risk.targets import calculate_levels
-from .alerts.formatter import format_signal
+from .alerts.formatter import format_signal, format_hybrid_signal
 from .database.repositories import SignalRepository
-from .database.models import TradeRow,SignalRow,SignalEventRow,OutboxRow
+from .database.models import TradeRow,SignalRow,SignalEventRow,OutboxRow,ModuleStateRow,RiskLevelRow
 from sqlalchemy import update
 from .signals.models import Signal
 
@@ -43,6 +44,20 @@ class LiveRuntime:
             getattr(settings, "signal_suite_cooldown_minutes", 30),
             settings.momentum_entry_cutoff, settings.timezone,
         )
+        self.hybrid=HybridCallPutStrategy(HybridConfig(
+            enable_put=settings.enable_put, enable_call=settings.enable_call,
+            adx_min=settings.hybrid_adx_min,
+            rsi_put_min=settings.rsi_put_min, rsi_put_max=settings.rsi_put_max,
+            rsi_call_min=settings.rsi_call_min, rsi_call_max=settings.rsi_call_max,
+            ema_gap_max_pct=settings.ema_gap_max_pct, atr_pct_max=settings.atr_pct_max,
+            vwap_dist_max_pct_call=settings.vwap_dist_max_pct_call,
+            vwap_dist_tier_pct=settings.vwap_dist_tier_pct,
+            rvol_min_call=settings.rvol_min_call, rvol_tier_min=settings.rvol_tier_min,
+            window_start=settings.window_start, window_end=settings.window_end,
+            sl_atr_mult=settings.hybrid_sl_atr_mult, tp_atr_mult=settings.hybrid_tp_atr_mult,
+            exit_time=settings.hybrid_exit_time, paper_mode=settings.paper_mode,
+        ), settings.timezone)
+        self.hybrid_call_guarded=False
         self.option_expiry_cache={}
         self.coordinator=SignalCoordinator()
         # Best-effort shadow observers; never authoritative for signals or alerts.
@@ -389,6 +404,14 @@ class LiveRuntime:
         inst=next((x for x in self.universe.instruments if x["instrument_key"]==c.instrument_key),None)
         if not inst:return
         symbol=inst["symbol"]; now=c.end
+        if getattr(self.settings, "enable_put", True) or getattr(self.settings, "enable_call", True):
+            if not self._hybrid_has_open_trade(symbol) and not self._hybrid_daily_cap_reached(symbol, now):
+                call_guarded=self._hybrid_call_guarded()
+                candidate=self.hybrid.evaluate(symbol,df,call_guarded=False)
+                if candidate:
+                    await self._persist_hybrid_signal(
+                        candidate,c,log_only=(candidate.direction=="CALL" and call_guarded)
+                    )
         sig=self.momentum.evaluate(symbol,df)
         if sig: await self._persist_signal(sig,c)
         orb=self._evaluate_orb(c,symbol,now,df=df)
@@ -403,17 +426,231 @@ class LiveRuntime:
             for candidate in self.signal_suite.evaluate(symbol, df, one_df):
                 if await self._persist_signal(candidate, c):
                     self.signal_suite.mark_persisted(candidate)
+    def _hybrid_has_open_trade(self,symbol):
+        import json
+        from sqlalchemy import select
+        with self.Session() as session:
+            records=session.execute(select(TradeRow.state_json).join(
+                SignalRow,TradeRow.signal_id==SignalRow.signal_id
+            ).where(SignalRow.symbol==symbol,SignalRow.module=="HYBRID_CALL_PUT")).all()
+        for (raw,) in records:
+            try:
+                if json.loads(raw).get("state") not in {"CLOSED","INVALIDATED","EXPIRED"}:
+                    return True
+            except (TypeError,ValueError):
+                return True
+        return False
+
+    def _hybrid_daily_cap_reached(self,symbol,now):
+        cap=int(getattr(self.settings,"max_signals_per_day",0) or 0)
+        if cap<=0:
+            return False
+        from sqlalchemy import select
+        from zoneinfo import ZoneInfo
+        local=now.astimezone(ZoneInfo(self.settings.timezone))
+        start=datetime.combine(local.date(),datetime.min.time(),tzinfo=local.tzinfo).astimezone(timezone.utc)
+        with self.Session() as session:
+            rows=session.scalars(select(SignalRow.signal_id).where(
+                SignalRow.module=="HYBRID_CALL_PUT",SignalRow.timestamp>=start
+            )).all()
+        return len(rows)>=cap
+
+    def _hybrid_call_guarded(self):
+        if self.hybrid_call_guarded:
+            return True
+        import json
+        with self.Session() as session:
+            row=session.get(ModuleStateRow,"hybrid_call_guard")
+        if row:
+            try:
+                self.hybrid_call_guarded=bool(json.loads(row.value_json).get("guarded"))
+            except (TypeError,ValueError):
+                self.hybrid_call_guarded=False
+        return self.hybrid_call_guarded
+
+    async def _persist_hybrid_signal(self,sig,candle,log_only=False):
+        import json
+        meta=sig.metadata
+        levels={"entry":sig.entry,"sl":float(meta["sl"]),"tp1":float(meta["target"]),
+                "tp2":float(meta["target"]),"rr":float(meta["rr"])}
+        if sig.signal_id in self.coordinator.ids:
+            return False
+        self.coordinator.classify(sig)
+        body=format_hybrid_signal(sig,levels)
+        state={
+            "state":"ENTRY_ACTIVE","strategy":"HYBRID_CALL_PUT","entry":sig.entry,
+            "original_sl":levels["sl"],"trail_sl":levels["sl"],
+            "tp1":levels["tp1"],"tp2":levels["tp2"],"target":levels["tp1"],
+            "tier":meta["tier"],"paper_mode":bool(meta.get("paper_mode",True)),
+            "signal_timestamp":sig.timestamp.isoformat(),
+        }
+        with self.Session() as session:
+            if log_only:
+                session.add(SignalRow(signal_id=sig.signal_id,symbol=sig.symbol,module=sig.module,
+                    direction=sig.direction,setup=sig.setup,timestamp=sig.timestamp,entry=sig.entry,
+                    metadata_json=json.dumps(sig.metadata),relation=sig.relation))
+                session.flush()
+                session.add(RiskLevelRow(signal_id=sig.signal_id,entry=levels["entry"],
+                    stop_loss=levels["sl"],target_1=levels["tp1"],target_2=levels["tp2"]))
+                session.add(TradeRow(signal_id=sig.signal_id,state_json=json.dumps(state)))
+                session.add(SignalEventRow(signal_id=sig.signal_id,event="CALL_GUARD_LOG_ONLY",
+                    payload_json=json.dumps({"reason":"call_performance_guard_active"})))
+                session.commit()
+                saved=True
+            else:
+                saved=SignalRepository(session).save_with_alert(sig,body,levels,state)
+        if not saved:
+            return False
+        self.coordinator.accept(sig)
+        if log_only:
+            log.warning("CALL signal %s persisted log-only because performance guard is active",sig.signal_id)
+        if not log_only and getattr(self.settings,"enable_option_context",False):
+            task=asyncio.create_task(self._enrich_pending_option_context(sig,levels))
+            self.option_tasks.add(task)
+            task.add_done_callback(self.option_tasks.discard)
+        return True
+
+    async def _evaluate_hybrid_guards(self):
+        import json
+        from sqlalchemy import select
+        from .alerts.telegram import TelegramClient
+        from zoneinfo import ZoneInfo
+        with self.Session() as session:
+            records=session.execute(select(SignalRow.direction,TradeRow.state_json).join(
+                TradeRow,TradeRow.signal_id==SignalRow.signal_id
+            ).where(SignalRow.module=="HYBRID_CALL_PUT")).all()
+            call_row=session.get(ModuleStateRow,"hybrid_call_guard")
+        closed={"CALL":[],"PUT":[]}
+        for direction,raw in records:
+            try:
+                state=json.loads(raw)
+            except (TypeError,ValueError):
+                continue
+            if state.get("state")=="CLOSED" and state.get("net_r") is not None and direction in closed:
+                closed[direction].append(float(state["net_r"]))
+        call_values=closed["CALL"]
+        guarded=self.hybrid_call_guarded
+        if call_row:
+            try:
+                guarded=guarded or bool(json.loads(call_row.value_json).get("guarded",False))
+            except (TypeError,ValueError):
+                pass
+        if len(call_values)>=int(self.settings.call_guard_min_signals) and sum(call_values)/len(call_values)<float(self.settings.call_guard_min_net_r):
+            self.hybrid_call_guarded=True
+            state={"guarded":True,"signals":len(call_values),
+                   "net_r_per_trade":sum(call_values)/len(call_values),"notified":False}
+            with self.Session() as session:
+                row=session.get(ModuleStateRow,"hybrid_call_guard")
+                if row:
+                    try:
+                        prior=json.loads(row.value_json)
+                        state["notified"]=bool(prior.get("notified"))
+                    except (TypeError,ValueError):
+                        pass
+                    row.value_json=json.dumps(state)
+                else:
+                    session.add(ModuleStateRow(key="hybrid_call_guard",value_json=json.dumps(state)))
+                session.commit()
+            guarded=True
+        if guarded:
+            with self.Session() as session:
+                row=session.get(ModuleStateRow,"hybrid_call_guard")
+                try:
+                    state=json.loads(row.value_json) if row else {"notified":False}
+                except (TypeError,ValueError):
+                    state={"notified":False}
+            if not state.get("notified"):
+                client=TelegramClient(self.settings.telegram_bot_token,self.settings.telegram_chat_id)
+                try:
+                    average=sum(call_values)/len(call_values) if call_values else 0.0
+                    await client.send(
+                        f"CALL performance guard activated: {len(call_values)} completed calls, "
+                        f"net average {average:.3f}R. New CALL signals are log-only; PUT is unchanged."
+                    )
+                    state.update({"guarded":True,"notified":True})
+                    with self.Session() as session:
+                        row=session.get(ModuleStateRow,"hybrid_call_guard")
+                        if row:
+                            row.value_json=json.dumps(state)
+                        else:
+                            session.add(ModuleStateRow(key="hybrid_call_guard",value_json=json.dumps(state)))
+                        session.commit()
+                except Exception as exc:
+                    log.warning("CALL guard notification pending retry: %s",exc)
+                finally:
+                    await client.close()
+
+        put_values=closed["PUT"]
+        if len(put_values)>=int(self.settings.put_guard_min_signals) and sum(put_values)/len(put_values)<float(self.settings.put_guard_min_net_r):
+            now=datetime.now(ZoneInfo(self.settings.timezone))
+            iso=now.isocalendar()
+            key=f"hybrid_put_week_warning_{iso.year}_{iso.week:02d}"
+            with self.Session() as session:
+                already=session.get(ModuleStateRow,key)
+            if not already:
+                client=TelegramClient(self.settings.telegram_bot_token,self.settings.telegram_chat_id)
+                try:
+                    average=sum(put_values)/len(put_values)
+                    await client.send(
+                        f"Weekly PUT performance warning: {len(put_values)} completed puts, "
+                        f"net average {average:.3f}R (<{self.settings.put_guard_min_net_r:.2f}R). Review paper results."
+                    )
+                    with self.Session() as session:
+                        session.add(ModuleStateRow(key=key,value_json=json.dumps({
+                            "signals":len(put_values),"net_r_per_trade":average
+                        })))
+                        session.commit()
+                except Exception as exc:
+                    log.warning("PUT weekly warning notification failed: %s",exc)
+                finally:
+                    await client.close()
+
     async def _manage_trades(self,c,rows):
         """Advance persisted trade lifecycle from completed underlying 5m bars."""
         import json
         from sqlalchemy import select
         from .risk.trade_manager import TradeState
         prior=rows[:-1][-3:]
+        hybrid_closed=False
         with self.Session() as s:
             records=s.execute(select(TradeRow,SignalRow).join(SignalRow,TradeRow.signal_id==SignalRow.signal_id).where(SignalRow.symbol==next((x['symbol'] for x in self.universe.instruments if x['instrument_key']==c.instrument_key),''))).all()
             for trade,signal in records:
                 data=json.loads(trade.state_json)
                 if data.get('state') in {'CLOSED','INVALIDATED','EXPIRED'}: continue
+                if signal.module=="HYBRID_CALL_PUT":
+                    from datetime import time as clock_time
+                    from zoneinfo import ZoneInfo
+                    if c.end<=signal.timestamp:
+                        continue
+                    side=signal.direction
+                    stop=float(data["original_sl"])
+                    target=float(data["target"])
+                    stop_hit=(c.low<=stop) if side=="CALL" else (c.high>=stop)
+                    target_hit=(c.high>=target) if side=="CALL" else (c.low<=target)
+                    local_end=c.end.astimezone(ZoneInfo(self.settings.timezone))
+                    if stop_hit:
+                        outcome,exit_price="SL",stop
+                    elif target_hit:
+                        outcome,exit_price="TP",target
+                    elif local_end.time().replace(tzinfo=None)>=clock_time.fromisoformat(self.settings.hybrid_exit_time):
+                        outcome,exit_price="TIME",float(c.close)
+                    else:
+                        continue
+                    entry=float(data["entry"])
+                    risk=abs(entry-stop)
+                    gross_points=(exit_price-entry) if side=="CALL" else (entry-exit_price)
+                    gross_r=gross_points/risk if risk>0 else 0.0
+                    cost_r=(entry*0.0004)/risk if risk>0 else 0.0
+                    net_r=gross_r-cost_r
+                    data.update({"state":"CLOSED","outcome":outcome,"exit":exit_price,
+                        "exit_timestamp":c.end.isoformat(),"gross_r":gross_r,
+                        "cost_r":cost_r,"net_r":net_r})
+                    trade.state_json=json.dumps(data)
+                    s.add(SignalEventRow(signal_id=trade.signal_id,event="TRADE_CLOSED",
+                        payload_json=json.dumps({"outcome":outcome,"exit":exit_price,
+                        "gross_r":gross_r,"cost_r":cost_r,"net_r":net_r,"candle_end":c.end.isoformat()})))
+                    hybrid_closed=True
+                    continue
                 state=TradeState(status=data.get('state','ENTRY_ACTIVE'),tp1_hit=bool(data.get('tp1_hit')),stop=float(data.get('trail_sl',data.get('original_sl'))),entry=float(data['entry']),direction=signal.direction,original_stop=float(data['original_sl']))
                 swing=None
                 if prior: swing=min(x.low for x in prior) if signal.direction=='CALL' else max(x.high for x in prior)
@@ -423,10 +660,12 @@ class LiveRuntime:
                 trade.state_json=json.dumps(data)
                 for event in events: s.add(SignalEventRow(signal_id=trade.signal_id,event=event,payload_json=json.dumps({'stop':state.stop,'candle_end':c.end.isoformat()})))
             s.commit()
+        if hybrid_closed:
+            await self._evaluate_hybrid_guards()
     async def _resolve_option_context(self, sig):
         """Resolve a verified near-ATM option quote; never submit an order."""
         from datetime import date
-        from .market_data.options import resolve_nearest_option
+        from .market_data.options import resolve_nearest_option, resolve_hybrid_option_suggestions
         if not getattr(self.settings, "enable_option_context", False):
             return {"status": "UNAVAILABLE", "reason": "option_context_disabled"}
         instrument = next(
@@ -464,6 +703,8 @@ class LiveRuntime:
             chain = await asyncio.wait_for(
                 self.client.option_chain(underlying_key, expiry), timeout=5
             )
+            if sig.module=="HYBRID_CALL_PUT":
+                return resolve_hybrid_option_suggestions(chain,sig.direction,sig.entry,expiry,contracts)
             result = resolve_nearest_option(
                 chain, sig.direction, sig.entry, expiry,
                 max_spread_pct=getattr(self.settings, "option_max_spread_pct", 2.0),
@@ -480,7 +721,8 @@ class LiveRuntime:
         try:
             async with self.option_enrichment_semaphore:
                 option_context = await self._resolve_option_context(sig)
-            body = format_signal(sig, levels, options=option_context)
+            body = (format_hybrid_signal(sig, levels, options=option_context)
+                    if sig.module=="HYBRID_CALL_PUT" else format_signal(sig, levels, options=option_context))
 
             def update_pending():
                 with self.Session() as session:
