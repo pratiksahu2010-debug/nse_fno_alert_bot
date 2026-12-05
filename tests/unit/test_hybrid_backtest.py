@@ -6,21 +6,22 @@ from app.signals.models import Signal
 from app.strategies.hybrid_call_put import HybridConfig
 
 
-@pytest.mark.parametrize("side,outcome,high,low,expected_gross_r", [
-    ("PUT", "TP", 100.5, 96.5, 2.0),
-    ("PUT", "SL", 102.0, 98.0, -1.0),
-    ("PUT", "SL", 102.0, 96.0, -1.0),  # both touched: SL wins
-    ("CALL", "TP", 103.5, 99.5, 2.0),
-    ("CALL", "SL", 102.0, 98.0, -1.0),
-    ("CALL", "SL", 104.0, 98.0, -1.0),  # both touched: SL wins
+@pytest.mark.parametrize("side,tier,outcome,high,low,expected_gross_r", [
+    ("PUT", "A", "TP", 100.5, 96.5, 2.0),
+    ("PUT", "A", "SL", 102.0, 98.0, -1.0),
+    ("PUT", "B", "TP", 100.5, 96.5, 2.0),
+    ("PUT", "B", "SL", 102.0, 98.0, -1.0),
+    ("CALL", "A", "TP", 103.5, 99.5, 2.0),
+    ("CALL", "A", "SL", 102.0, 98.0, -1.0),
+    ("CALL", "A", "SL", 104.0, 98.0, -1.0),  # both touched: SL wins
 ])
-def test_hybrid_exit_fixtures(side, outcome, high, low, expected_gross_r):
+def test_hybrid_exit_fixtures(side, tier, outcome, high, low, expected_gross_r):
     idx = pd.date_range("2026-11-02 10:00", periods=2, freq="5min", tz="Asia/Kolkata")
     entry = 100.0
     stop = 101.5 if side == "PUT" else 98.5
     target = 97.0 if side == "PUT" else 103.0
     signal = Signal.create("FIXTURE", "HYBRID_CALL_PUT", side, "TIER_A", idx[0] + pd.Timedelta(minutes=5), entry, {
-        "tier": "A", "atr": 1.0, "sl": stop, "target": target,
+        "tier": tier, "atr": 1.0, "sl": stop, "target": target,
         "ema9": 99.0 if side == "PUT" else 101.0, "ema21": 100.0,
         "vwap": 100.2 if side == "PUT" else 99.8, "rsi": 42.0 if side == "PUT" else 58.0,
         "adx": 35.0, "plus_di": 10.0 if side == "PUT" else 30.0,

@@ -104,9 +104,11 @@ class HybridBacktestEngine:
 
 def summarize_hybrid(trades, timezone_name="Asia/Kolkata", session_days=None):
     if trades is None or trades.empty:
-        return {"trades": 0, "win_pct": 0.0, "net_r_per_trade": 0.0,
-                "total_net_r": 0.0, "max_drawdown_r": 0.0, "signals_per_day": 0.0}
-    ordered = trades.sort_values(["timestamp", "symbol"]).reset_index(drop=True)
+        return {"trades": 0, "tp_count": 0, "sl_count": 0, "time_count": 0,
+                "win_pct": 0.0, "net_r_per_trade": 0.0, "total_net_r": 0.0,
+                "profit_factor_r": None, "max_drawdown_r": 0.0, "signals_per_day": 0.0,
+                "active_days": 0, "tier_a_trades": 0, "tier_b_trades": 0}
+    ordered = trades.sort_values(["exit_timestamp", "symbol"]).reset_index(drop=True)
     net = ordered.net_r.astype(float)
     equity = net.cumsum()
     drawdown = equity - equity.cummax().clip(lower=0)
@@ -152,8 +154,8 @@ def build_hybrid_report(trades, timezone_name="Asia/Kolkata", session_days=None)
             report[side]["BEFORE_2026_11_09"] = summarize_hybrid(before, timezone_name, session_days)
             report[side]["FROM_2026_11_09"] = summarize_hybrid(after, timezone_name, session_days)
         else:
-            report[side]["BEFORE_2026_11_09"] = summarize_hybrid(side_trades, timezone_name)
-            report[side]["FROM_2026_11_09"] = summarize_hybrid(side_trades, timezone_name)
+            report[side]["BEFORE_2026_11_09"] = summarize_hybrid(side_trades, timezone_name, session_days)
+            report[side]["FROM_2026_11_09"] = summarize_hybrid(side_trades, timezone_name, session_days)
     report["COMBINED"] = {"ALL": summarize_hybrid(trades, timezone_name, session_days)}
     if not trades.empty:
         local = pd.to_datetime(trades.timestamp, utc=True).dt.tz_convert(timezone_name)
