@@ -59,6 +59,7 @@ class LiveRuntime:
         ), settings.timezone)
         self.hybrid_call_guarded=False
         self.option_expiry_cache={}
+        self.option_contract_cache={}
         self.coordinator=SignalCoordinator()
         # Best-effort shadow observers; never authoritative for signals or alerts.
         self.shadow_actors=ShadowActorRegistry(mailbox_size=256,max_symbols=max(1,len(self.universe.instruments)))
@@ -680,7 +681,8 @@ class LiveRuntime:
         cache_key = (underlying_key, today.isoformat())
         try:
             expiry = self.option_expiry_cache.get(cache_key)
-            if expiry is None:
+            contracts = self.option_contract_cache.get(cache_key)
+            if expiry is None or contracts is None:
                 contracts_payload = await asyncio.wait_for(
                     self.client.option_contracts(underlying_key), timeout=5
                 )
@@ -701,6 +703,7 @@ class LiveRuntime:
                     return {"status": "UNAVAILABLE", "reason": "no_valid_future_expiry"}
                 expiry = min(expiries).isoformat()
                 self.option_expiry_cache[cache_key] = expiry
+                self.option_contract_cache[cache_key] = contracts
             chain = await asyncio.wait_for(
                 self.client.option_chain(underlying_key, expiry), timeout=5
             )

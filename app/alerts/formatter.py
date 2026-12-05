@@ -38,7 +38,8 @@ def format_hybrid_signal(signal, levels, options=None):
             for item in rows
         ]
         lot = next((item.get("lot_size") for item in rows if item.get("lot_size")), None)
-        option_text = "\n".join(option_lines) + (f"\nLot size: {lot}" if lot else "\nLot size: unavailable from contract master")
+        expiry_line = f"Nearest weekly/monthly expiry: {options.get('expiry')}\n" if (options or {}).get("expiry") else ""
+        option_text = expiry_line + "\n".join(option_lines) + (f"\nLot size: {lot}" if lot else "\nLot size: unavailable from contract master")
     else:
         option_text = f"Option context unavailable: {(options or {}).get('reason', 'not_resolved')}"
     return (

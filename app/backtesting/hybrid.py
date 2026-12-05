@@ -139,6 +139,9 @@ def summarize_hybrid(trades, timezone_name="Asia/Kolkata", session_days=None):
 
 def build_hybrid_report(trades, timezone_name="Asia/Kolkata", session_days=None):
     report = {}
+    cutoff = pd.Timestamp("2026-11-09").date()
+    before_days = {day for day in session_days if day < cutoff} if session_days is not None else None
+    after_days = {day for day in session_days if day >= cutoff} if session_days is not None else None
     for side in ("CALL", "PUT"):
         side_trades = trades[trades.direction == side] if not trades.empty else trades
         report[side] = {"ALL": summarize_hybrid(side_trades, timezone_name, session_days)}
@@ -148,27 +151,27 @@ def build_hybrid_report(trades, timezone_name="Asia/Kolkata", session_days=None)
             if not group.empty:
                 group_local = pd.to_datetime(group.timestamp, utc=True).dt.tz_convert(timezone_name)
                 report[side][f"TIER_{tier}_BEFORE_2026_11_09"] = summarize_hybrid(
-                    group[group_local.dt.date < pd.Timestamp("2026-11-09").date()], timezone_name, session_days
+                    group[group_local.dt.date < cutoff], timezone_name, before_days
                 )
                 report[side][f"TIER_{tier}_FROM_2026_11_09"] = summarize_hybrid(
-                    group[group_local.dt.date >= pd.Timestamp("2026-11-09").date()], timezone_name, session_days
+                    group[group_local.dt.date >= cutoff], timezone_name, after_days
                 )
         if not side_trades.empty:
             local = pd.to_datetime(side_trades.timestamp, utc=True).dt.tz_convert(timezone_name)
-            before = side_trades[local.dt.date < pd.Timestamp("2026-11-09").date()]
-            after = side_trades[local.dt.date >= pd.Timestamp("2026-11-09").date()]
-            report[side]["BEFORE_2026_11_09"] = summarize_hybrid(before, timezone_name, session_days)
-            report[side]["FROM_2026_11_09"] = summarize_hybrid(after, timezone_name, session_days)
+            before = side_trades[local.dt.date < cutoff]
+            after = side_trades[local.dt.date >= cutoff]
+            report[side]["BEFORE_2026_11_09"] = summarize_hybrid(before, timezone_name, before_days)
+            report[side]["FROM_2026_11_09"] = summarize_hybrid(after, timezone_name, after_days)
         else:
-            report[side]["BEFORE_2026_11_09"] = summarize_hybrid(side_trades, timezone_name, session_days)
-            report[side]["FROM_2026_11_09"] = summarize_hybrid(side_trades, timezone_name, session_days)
+            report[side]["BEFORE_2026_11_09"] = summarize_hybrid(side_trades, timezone_name, before_days)
+            report[side]["FROM_2026_11_09"] = summarize_hybrid(side_trades, timezone_name, after_days)
     report["COMBINED"] = {"ALL": summarize_hybrid(trades, timezone_name, session_days)}
     if not trades.empty:
         local = pd.to_datetime(trades.timestamp, utc=True).dt.tz_convert(timezone_name)
         for tier in ("A", "B"):
             report["COMBINED"][f"TIER_{tier}"] = summarize_hybrid(trades[trades.tier == tier], timezone_name, session_days)
-        report["COMBINED"]["BEFORE_2026_11_09"] = summarize_hybrid(trades[local.dt.date < pd.Timestamp("2026-11-09").date()], timezone_name, session_days)
-        report["COMBINED"]["FROM_2026_11_09"] = summarize_hybrid(trades[local.dt.date >= pd.Timestamp("2026-11-09").date()], timezone_name, session_days)
+        report["COMBINED"]["BEFORE_2026_11_09"] = summarize_hybrid(trades[local.dt.date < cutoff], timezone_name, before_days)
+        report["COMBINED"]["FROM_2026_11_09"] = summarize_hybrid(trades[local.dt.date >= cutoff], timezone_name, after_days)
     put_all = report["PUT"]["ALL"]
     report["WARNINGS"] = {
         "put_below_0_10r_after_50": bool(put_all["trades"] >= 50 and put_all["net_r_per_trade"] < 0.10),
